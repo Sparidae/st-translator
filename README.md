@@ -4,7 +4,7 @@
 
 [下载 Windows x64 安装包](https://github.com/Sparidae/st-translator/releases/latest/download/ST-Translator-x64-setup.exe) · [发布说明和 SHA-256](https://github.com/Sparidae/st-translator/releases/latest)
 
-安装正式版后，在「设置」或右键托盘选择「检查更新」。托盘会独立显示检查结果，无需先打开主窗口。确认后下载、验证签名并安装。升级保留已下载的模型、设置和历史。早期本地版 0.1.0 和 0.1.1 用户需退出托盘后手动安装一次正式版。
+正式版启动后自动检查更新，持续运行时每 24 小时再查一次。发现新版本后，「设置」入口显示「有更新」，右键托盘也能看到版本号。可随时手动检查。确认后才下载安装包、验证签名并安装。升级保留已下载的模型、设置和历史。早期本地版 0.1.0 和 0.1.1 用户需退出托盘后手动安装一次正式版。
 
 ## 使用
 
@@ -42,7 +42,7 @@
 - 模型在 `%LOCALAPPDATA%\app.sttranslator.desktop\models`，与安装目录分开。原生 GGML / GGUF 模型不兼容 faster-whisper 的 CTranslate2 权重。
 - 下载从 Hugging Face 及其文件分发服务获取，完成后核对 SHA-256。手动导入仅核对文件名和大小，应使用可信模型。模型使用条款见 [SenseVoiceSmall](https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md)、[Whisper](https://github.com/openai/whisper#license)、[Zhiyi](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B) 和 [HY-MT1.5](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/blob/main/License.txt)。
 - 实时音频只在内存中分段，不读麦克风。可选的历史记录默认关闭。启用后，最近 20 次任务的文字和输出路径会明文保存在上述数据目录的 `library.json`。关闭保存不会清除旧记录。清空历史不删除字幕。
-- 应用在测试模型连接、下载模型或检查、安装更新时主动访问网络。Windows 如缺少 WebView2，安装程序可能联网安装该运行库。
+- 自动和手动检查更新会访问 GitHub Releases，仅读取版本清单。下载安装包、测试模型连接和下载模型也会访问网络。Windows 如缺少 WebView2，安装程序可能联网安装该运行库。
 - 翻译和文件处理一次执行一个任务。连续讲话最长约 5 秒分段。气声、重叠对白、音乐可能导致漏字或误识别。持续过载时优先处理较新的声音，可能跳过较早的句子。实时翻译出现重复或过长的异常生成会撤回该句并继续。
 
 ## 构建

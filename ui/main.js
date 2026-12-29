@@ -423,21 +423,25 @@ function initGlossary() {
   };
 }
 
-async function updateApp() {
+function showUpdate(available) {
+  update = available;
+  $('#version').textContent = update ? '有更新' : version;
+  $('#update-note').textContent = update ? '发现新版本 v' + update : '已是最新版本 ' + version;
+  $('#update').textContent = update ? '安装更新' : '检查更新';
+}
+
+async function updateApp(confirmed) {
   const button = $('#update');
   const note = $('#update-note');
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
-  note.textContent = update ? '正在下载更新…' : '正在检查更新…';
+  note.textContent = confirmed ? '正在下载更新…' : '正在检查更新…';
   try {
-    if (update) await invoke('install_update', { version: update });
-    else {
-      update = await invoke('check_update');
-      note.textContent = update ? '发现新版本 ' + update : '已是最新版本 ' + version;
-      if (update) button.textContent = '安装更新';
-    }
+    if (confirmed) await invoke('install_update', { version: confirmed });
+    else showUpdate(await invoke('check_update'));
   } catch (err) {
     update = null;
+    $('#version').textContent = version;
     button.textContent = '重新检查';
     note.textContent = '更新失败';
     report(err);
@@ -460,7 +464,8 @@ function initShell() {
   for (const button of document.querySelectorAll('nav button')) button.onclick = () => navigate(button.dataset.page);
   $('#update').onclick = () => {
     if (update && app && app.mode !== 'idle') return report('请在翻译结束后再安装更新。');
-    if (update) confirmAction('安装听译 ' + update + '？', '下载完成后，应用将退出并重新启动。', '安装并重启', updateApp);
+    const selected = update;
+    if (selected) confirmAction('安装听译 v' + selected + '？', '下载完成后，应用将退出并重新启动。', '安装并重启', () => updateApp(selected));
     else updateApp();
   };
   $('#error button:last-child').onclick = () => { $('#error').hidden = true; };
@@ -469,12 +474,14 @@ function initShell() {
     reload();
   };
   listen('navigate', e => navigate(e.payload)).catch(report);
-  invoke('update_info').then(info => {
+  listen('update-available', e => {
+    if (!$('#update').disabled) showUpdate(e.payload);
+  }).then(() => invoke('update_info')).then(info => {
     version = 'v' + info.version;
+    if ($('#update').disabled) return;
+    if (update || info.available) return showUpdate(update || info.available);
     $('#version').textContent = version;
-    if (!update && !$('#update').hasAttribute('aria-busy')) {
-      $('#update-note').textContent = '听译 ' + version + (info.enabled ? '' : ' · 未配置在线更新');
-    }
+    $('#update-note').textContent = '听译 ' + version + (info.enabled ? ' · 自动检查更新' : ' · 未配置在线更新');
   }).catch(report);
 }
 

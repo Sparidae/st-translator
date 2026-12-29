@@ -52,7 +52,11 @@ impl Desktop {
 
 #[tauri::command]
 fn update_info(app: AppHandle) -> serde_json::Value {
-    json!({ "version": app.package_info().version.to_string(), "enabled": update::enabled(&app) })
+    json!({
+        "version": app.package_info().version.to_string(),
+        "enabled": update::enabled(&app),
+        "available": app.state::<update::Status>().available.lock().unwrap().clone(),
+    })
 }
 
 #[tauri::command]
@@ -360,7 +364,7 @@ fn stop(desktop: State<Desktop>) {
     desktop.stop.store(true, Ordering::Relaxed);
 }
 
-fn create_tray(app: &tauri::App) -> tauri::Result<MenuItem<tauri::Wry>> {
+fn create_tray(app: &tauri::App) -> tauri::Result<(MenuItem<tauri::Wry>, MenuItem<tauri::Wry>)> {
     let item = |id, name| MenuItem::with_id(app, id, name, true, None::<&str>);
     let live_item = item("toggle", "开启实时翻译")?;
     let update_item = item("check-update", "检查更新")?;
@@ -376,6 +380,7 @@ fn create_tray(app: &tauri::App) -> tauri::Result<MenuItem<tauri::Wry>> {
             &item("quit", "退出听译")?,
         ],
     )?;
+    let check_item = update_item.clone();
     TrayIconBuilder::with_id("tray")
         .icon(tauri::include_image!("icons/tray.png"))
         .tooltip("听译")
@@ -383,7 +388,7 @@ fn create_tray(app: &tauri::App) -> tauri::Result<MenuItem<tauri::Wry>> {
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "quit" => app.exit(0),
-            "check-update" => update::from_tray(app, update_item.clone()),
+            "check-update" => update::from_tray(app, check_item.clone()),
             "toggle" => {
                 if *app.state::<Activity>().0.lock().unwrap() == "live" {
                     if let Some(desktop) = app.try_state::<Desktop>() {
@@ -409,7 +414,7 @@ fn create_tray(app: &tauri::App) -> tauri::Result<MenuItem<tauri::Wry>> {
             }
         })
         .build(app)?;
-    Ok(live_item)
+    Ok((live_item, update_item))
 }
 
 fn create_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
@@ -432,8 +437,13 @@ fn main() {
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            let tray = create_tray(app);
-            let has_tray = tray.is_ok();
+            let (live_item, update_item) = create_tray(app).ok().unzip();
+            let has_tray = live_item.is_some();
+            app.manage(update::Status {
+                item: update_item,
+                available: Mutex::new(None),
+            });
+            update::check_automatically(app.handle());
             if let Ok(dir) = app.path().app_local_data_dir() {
                 app.manage(Desktop {
                     models: dir.join("models"),
@@ -441,7 +451,7 @@ fn main() {
                     data: OnceLock::new(),
                     stop: AtomicBool::new(false),
                     downloading: Mutex::new(HashSet::new()),
-                    live_item: tray.ok(),
+                    live_item,
                 });
             }
             // Keep the native updater available even if WebView creation fails.

@@ -1,7 +1,33 @@
 use rfd::{AsyncMessageDialog, MessageButtons, MessageDialogResult, MessageLevel};
-use std::time::Duration;
-use tauri::{AppHandle, Manager, Wry, menu::MenuItem};
+use std::{sync::Mutex, time::Duration};
+use tauri::{AppHandle, Emitter, Manager, Wry, menu::MenuItem};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
+
+pub struct Status {
+    pub item: Option<MenuItem<Wry>>,
+    pub available: Mutex<Option<String>>,
+}
+
+fn tray_label(version: Option<&str>) -> String {
+    match version {
+        Some(v) => format!("更新到 v{v}…"),
+        None => "检查更新".into(),
+    }
+}
+
+pub fn check_automatically(app: &AppHandle) {
+    if !enabled(app) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            // A failed background check must not interrupt transcription or open a dialog.
+            let _ = latest(&app).await;
+            tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
+        }
+    });
+}
 
 pub fn enabled(app: &AppHandle) -> bool {
     app.updater().is_ok()
@@ -16,10 +42,20 @@ async fn latest(app: &AppHandle) -> Result<Option<Update>, String> {
             Error::EmptyEndpoints => "此版本未配置在线更新，请使用新版安装包升级。".to_owned(),
             _ => error.to_string(),
         })?;
-    updater
+    let result = updater
         .check()
         .await
-        .map_err(|error| format!("无法检查更新：{error}"))
+        .map_err(|error| format!("无法检查更新：{error}"))?;
+    let version = result.as_ref().map(|update| update.version.clone());
+    let status = app.state::<Status>();
+    *status.available.lock().unwrap() = version.clone();
+    if let Some(item) = &status.item
+        && item.is_enabled().unwrap_or(false)
+    {
+        let _ = item.set_text(tray_label(version.as_deref()));
+    }
+    let _ = app.emit_to("main", "update-available", version);
+    Ok(result)
 }
 
 #[tauri::command]
@@ -91,7 +127,8 @@ pub fn from_tray(app: &AppHandle, item: MenuItem<Wry>) {
             }
             Err(error) => Err(error),
         };
-        let _ = item.set_text("检查更新");
+        let label = tray_label(app.state::<Status>().available.lock().unwrap().as_deref());
+        let _ = item.set_text(label);
         let _ = item.set_enabled(true);
         if let Err(error) = result {
             dialog()

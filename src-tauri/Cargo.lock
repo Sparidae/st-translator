@@ -3692,7 +3692,7 @@ dependencies = [
 
 [[package]]
 name = "st-translator"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "cpal",
  "reqwest 0.12.28",
@@ -3704,6 +3704,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "tokio",
  "whisper-rs",
  "winreg",
 ]
