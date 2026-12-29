@@ -8,6 +8,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "听译 · ST Translator",
         "width": 1050,
         "height": 730,
@@ -44,6 +45,8 @@
     "resources": { "runtime": "runtime", "../.build/mt/crt/*.dll": "" },
     "windows": {
       "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
         "languages": ["SimpChinese", "English"],
         "installMode": "currentUser"
       }

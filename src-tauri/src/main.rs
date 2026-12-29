@@ -154,7 +154,9 @@ fn status(
 }
 
 fn show(app: &AppHandle, page: Option<&str>) {
-    let win = app.get_webview_window("main").unwrap();
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
     let _ = win.show();
     let _ = win.unminimize();
     let _ = win.set_focus();
@@ -361,7 +363,7 @@ fn main() {
                 live_item,
             });
             TrayIconBuilder::with_id("tray")
-                .icon(app.default_window_icon().unwrap().clone())
+                .icon(tauri::include_image!("icons/tray.png"))
                 .tooltip("听译")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
@@ -391,6 +393,16 @@ fn main() {
                     }
                 })
                 .build(app)?;
+
+            // The main page immediately invokes get_state. Its dependencies must be ready first.
+            let main = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|window| window.label == "main")
+                .expect("main window configuration");
+            tauri::WebviewWindowBuilder::from_config(app.handle(), main)?.build()?;
             Ok(())
         })
         .on_window_event(|window, event| {
