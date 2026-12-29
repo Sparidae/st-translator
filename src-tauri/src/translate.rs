@@ -10,6 +10,9 @@ pub struct Translator {
     output: BufReader<ChildStdout>,
     live: bool,
     zhiyi: bool,
+    glossary: Vec<(String, String)>,
+    language: String,
+    recent: std::collections::VecDeque<(String, String)>,
 }
 
 impl Translator {
@@ -19,6 +22,7 @@ impl Translator {
         live: bool,
         vulkan: bool,
         zhiyi: bool,
+        terms: Vec<(&str, &str)>,
     ) -> Result<Self, String> {
         let dir = runtime.join("mt");
         let mut child = Command::new(dir.join("st-mt.exe"))
@@ -39,9 +43,105 @@ impl Translator {
             output,
             live,
             zhiyi,
+            glossary: terms
+                .into_iter()
+                .map(|(a, b)| (a.to_owned(), b.to_owned()))
+                .collect(),
+            language: String::new(),
+            recent: Default::default(),
         };
         engine.read_reply(|_| {})?;
         Ok(engine)
+    }
+
+    // Only finalized pairs are context. No drafts or automatic names are stored on disk.
+    pub fn remember(&mut self, source: &str, text: &str, translation: &str) {
+        if self.language != source {
+            self.recent.clear();
+            self.language = source.into();
+        }
+        if !translation.is_empty() && !text.is_empty() {
+            self.recent.push_front((
+                text.replace(['\r', '\n', '\x1e'], " "),
+                translation.replace(['\r', '\n', '\x1e'], " "),
+            ));
+            self.recent.truncate(32);
+        }
+    }
+
+    fn context(&self, source: &str, text: &str) -> Option<&(String, String)> {
+        if self.language != source {
+            return None;
+        }
+        // Use the actual earlier bilingual example rather than guessing a name's translation.
+        let titles: &[&str] = match source {
+            "ja" => &[
+                "お兄ちゃん",
+                "お姉ちゃん",
+                "兄さん",
+                "姉さん",
+                "先輩",
+                "先生",
+                "部長",
+                "お父さん",
+                "お母さん",
+                "ご主人様",
+            ],
+            "ko" => &[
+                "오빠",
+                "언니",
+                "누나",
+                "형님",
+                "선생님",
+                "선배",
+                "사장님",
+                "아버지",
+                "어머니",
+            ],
+            "zh" => &[
+                "哥哥", "姐姐", "学长", "学姐", "老师", "前辈", "师父", "爸爸", "妈妈", "主人",
+            ],
+            "en" => &[
+                "brother",
+                "sister",
+                "Professor",
+                "Doctor",
+                "Mr.",
+                "Miss",
+                "Mrs.",
+                "Ms.",
+            ],
+            _ => &[],
+        };
+        self.recent
+            .iter()
+            .find(|(old, _)| {
+                titles.iter().any(|t| text.contains(t) && old.contains(t))
+                    || [
+                        "さん",
+                        "ちゃん",
+                        "くん",
+                        "様",
+                        "老师",
+                        "先生",
+                        "小姐",
+                        "님",
+                        "씨",
+                    ]
+                    .iter()
+                    .any(|suffix| {
+                        let Some((before, _)) = text.split_once(suffix) else {
+                            return false;
+                        };
+                        let prefix = before.trim_end();
+                        let Some(last) = prefix.chars().next_back().filter(|c| c.is_alphanumeric())
+                        else {
+                            return false;
+                        };
+                        old.contains(&format!("{last}{suffix}"))
+                    })
+            })
+            .or_else(|| self.recent.front())
     }
 
     pub fn translate(
@@ -61,10 +161,49 @@ impl Translator {
             "en" => ("英语", "English"),
             _ => return Err("不支持的翻译目标语言".into()),
         };
+        let mut pairs = Vec::new();
+        for (term, name) in &self.glossary {
+            if !text.contains(term)
+                || pairs
+                    .iter()
+                    .any(|(known, _): &(&str, &str)| known.contains(term.as_str()))
+            {
+                continue;
+            }
+            if text.trim_matches(|c: char| c.is_whitespace() || "。！？!?，,、.".contains(c))
+                == term
+            {
+                return Ok(text.replacen(term, name, 1));
+            }
+            pairs.push((term.as_str(), name.as_str()));
+            if pairs.len() == 3 {
+                break;
+            }
+        }
+        let previous = self.context(source, text);
         let instruction = if self.zhiyi {
             let target_name = if target == "zh" { "Chinese" } else { en };
             format!(
                 "Translate the input method candidate into {target_name}. Use the context only to pick the meaning. Output only the translation."
+            )
+        } else if !pairs.is_empty() {
+            let hints = pairs
+                .iter()
+                .map(|(term, name)| format!("{term} 翻译成 {name}"))
+                .collect::<Vec<_>>()
+                .join("\x1e");
+            format!(
+                "参考下面的翻译：\x1e{hints}\x1e\x1e将以下文本翻译为{zh}，注意只需要输出翻译后的结果，不要额外解释："
+            )
+        } else if let Some((original, translated)) =
+            previous.filter(|_| text.chars().count() <= 140)
+        {
+            let context: String = format!("{original} → {translated}")
+                .chars()
+                .take(120)
+                .collect();
+            format!(
+                "{context}\x1e参考上面的信息，把下面的文本翻译成{zh}，注意不需要翻译上文，也不要额外解释："
             )
         } else if source == "zh" || target == "zh" {
             format!("将以下文本翻译为{zh}，注意只需要输出翻译后的结果，不要额外解释：")
@@ -72,7 +211,7 @@ impl Translator {
             format!("Translate the following segment into {en}, without additional explanation.")
         };
         // Two lines per request. Only the model path is passed on the command line.
-        let mut text = text.replace(['\r', '\n'], " ");
+        let mut text = text.replace(['\r', '\n', '\x1e'], " ");
         if self.zhiyi {
             let language = match source {
                 "ja" => "Japanese",
@@ -81,7 +220,24 @@ impl Translator {
                 "en" => "English",
                 _ => "Text",
             };
+            let hint = if pairs.is_empty() {
+                previous
+                    .map(|(a, b)| format!("{a} → {b}"))
+                    .unwrap_or_default()
+            } else {
+                pairs
+                    .iter()
+                    .map(|(a, b)| format!("{a} → {b}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
             text = format!("{language}: {text}");
+            if !hint.is_empty() {
+                text = format!(
+                    "Context: {}\x1e{text}",
+                    hint.chars().take(80).collect::<String>()
+                );
+            }
         }
         writeln!(self.child.stdin.as_mut().unwrap(), "{instruction}\n{text}")
             .map_err(|e| format!("无法发送翻译请求：{e}"))?;

@@ -31,6 +31,15 @@ const WEIGHTS: &[Weight] = &[
         sha256: "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
     },
     Weight {
+        id: "tiny",
+        name: "Whisper Tiny · Q5",
+        kind: "asr",
+        repo: WHISPER,
+        file: "ggml-tiny-q5_1.bin",
+        bytes: 32_152_673,
+        sha256: "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
+    },
+    Weight {
         id: "base",
         name: "Whisper Base · Q5",
         kind: "asr",
@@ -47,6 +56,33 @@ const WEIGHTS: &[Weight] = &[
         file: "ggml-small-q5_1.bin",
         bytes: 190_085_487,
         sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+    },
+    Weight {
+        id: "medium",
+        name: "Whisper Medium · Q5",
+        kind: "asr",
+        repo: WHISPER,
+        file: "ggml-medium-q5_0.bin",
+        bytes: 539_212_467,
+        sha256: "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+    },
+    Weight {
+        id: "turbo",
+        name: "Whisper Large V3 Turbo · Q5",
+        kind: "asr",
+        repo: WHISPER,
+        file: "ggml-large-v3-turbo-q5_0.bin",
+        bytes: 574_041_195,
+        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+    },
+    Weight {
+        id: "large",
+        name: "Whisper Large V3 · Q5",
+        kind: "asr",
+        repo: WHISPER,
+        file: "ggml-large-v3-q5_0.bin",
+        bytes: 1_081_140_203,
+        sha256: "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
     },
     Weight {
         id: "zhiyi",
@@ -97,6 +133,12 @@ pub fn path(dir: &Path, id: &str) -> Result<PathBuf, String> {
     }
 }
 
+pub fn supports_asr(id: &str, live: bool) -> bool {
+    WEIGHTS
+        .iter()
+        .any(|w| w.id == id && (w.kind == "asr" || (live && w.kind == "live")))
+}
+
 pub fn cpu_threads() -> usize {
     std::thread::available_parallelism().map_or(4, |n| (n.get() / 2).clamp(1, 4))
 }
@@ -117,7 +159,10 @@ pub fn list(dir: &Path) -> Vec<Model> {
             threads: cpu_threads(),
             ram: match w.id {
                 "sense" => "约 340 MB",
+                "tiny" => "约 300 MB",
                 "base" => "约 350 MB",
+                "medium" | "turbo" => "约 2 GB",
+                "large" => "约 3 GB",
                 "small" => "约 800 MB",
                 "zhiyi" => "约 640 MB",
                 _ => "约 2.0 GB",

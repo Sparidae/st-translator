@@ -15,11 +15,44 @@ pub struct Settings {
     pub live_asr: String,
     pub mt: String,
     pub device: String,
+    pub glossary: std::collections::BTreeMap<String, String>,
     pub use_proxy: bool,
     pub format: String,
     pub bilingual: bool,
     pub save_history: bool,
     pub font_size: u8,
+}
+
+impl Settings {
+    pub fn terms(&self, target: &str) -> Result<Vec<(&str, &str)>, String> {
+        let mut pairs = Vec::new();
+        if let Some(list) = self.glossary.get(target) {
+            for (index, raw) in list.lines().enumerate() {
+                let raw = raw.trim();
+                if raw.is_empty() {
+                    continue;
+                }
+                let (source, translation) = raw.split_once(['=', '＝']).unwrap_or((raw, ""));
+                let pair = (source.trim(), translation.trim());
+                if pair.0.is_empty()
+                    || pair.1.is_empty()
+                    || raw.chars().count() > 96
+                    || raw.chars().any(char::is_control)
+                {
+                    return Err(format!(
+                        "{target} 第 {} 行请填写「原文=译名」，每行不超过 96 个字符",
+                        index + 1
+                    ));
+                }
+                if pairs.iter().any(|(s, _)| *s == pair.0) {
+                    return Err(format!("{target} 第 {} 行的原文重复", index + 1));
+                }
+                pairs.push(pair);
+            }
+            pairs.sort_by_key(|(term, _)| std::cmp::Reverse(term.len()));
+        }
+        Ok(pairs)
+    }
 }
 
 impl Default for Settings {
@@ -31,6 +64,7 @@ impl Default for Settings {
             live_asr: "sense".into(),
             mt: "hy".into(),
             device: "cpu".into(),
+            glossary: Default::default(),
             use_proxy: false,
             format: "srt".into(),
             bilingual: true,

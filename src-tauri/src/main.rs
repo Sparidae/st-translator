@@ -55,14 +55,17 @@ fn save_settings(desktop: State<Desktop>, settings: Settings) -> Result<(), Stri
     let langs = ["zh", "ja", "ko", "en"];
     if !(settings.source == "auto" || langs.contains(&settings.source.as_str()))
         || !langs.contains(&settings.target.as_str())
-        || !matches!(settings.asr.as_str(), "base" | "small")
-        || !matches!(settings.live_asr.as_str(), "sense" | "base" | "small")
+        || !models::supports_asr(&settings.asr, false)
+        || !models::supports_asr(&settings.live_asr, true)
         || !matches!(settings.mt.as_str(), "hy" | "zhiyi")
         || !matches!(settings.device.as_str(), "cpu" | "vulkan")
         || !matches!(settings.format.as_str(), "srt" | "lrc")
         || !(16..=46).contains(&settings.font_size)
     {
         return Err("设置无效".into());
+    }
+    for lang in langs {
+        settings.terms(lang)?;
     }
     let mut data = desktop.data.lock().unwrap();
     data.settings = settings;

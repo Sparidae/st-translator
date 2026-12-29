@@ -120,6 +120,7 @@ pub fn run(
             live,
             settings.device == "vulkan",
             settings.mt == "zhiyi",
+            settings.terms(&settings.target)?,
         )?)
     };
     if live && settings.asr == "sense" {
@@ -207,6 +208,9 @@ pub fn run(
             }
             translate_line(&mut translator, &mut line, settings, stop, &on_line)?;
             line.preview = false;
+            if let Some(mt) = &mut translator {
+                mt.remember(&line.source, &line.original, &line.translation);
+            }
             if !stop.load(Ordering::Relaxed) {
                 on_line(&line);
                 if (!live || settings.save_history) && !line.translation.is_empty() {
@@ -353,6 +357,9 @@ fn stream(
                         last = Some(line);
                     } else {
                         last = None;
+                        if let Some(mt) = &mut translator {
+                            mt.remember(&line.source, &line.original, &line.translation);
+                        }
                         if settings.save_history && !line.translation.is_empty() {
                             history.push(line);
                         }
@@ -407,7 +414,7 @@ fn stream(
             if preview {
                 previous.clone_from(&line.original);
                 // Render every source revision. Coalesce expensive translation restarts.
-                if last_translation_ms != 0 && ms < last_translation_ms + 450 {
+                if ms < 520 || (last_translation_ms != 0 && ms < last_translation_ms + 850) {
                     return Ok(());
                 }
                 last_translation_ms = ms;

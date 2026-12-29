@@ -130,6 +130,21 @@
           </div>
         </fieldset>
       </fieldset>
+      <details id="glossary">
+        <summary><h2>称谓与译名</h2><span id="glossary-status" role="status"></span><svg><use href="#down"/></svg></summary>
+        <fieldset id="glossary-editor">
+          <div class="row">
+            <label for="glossary-target">目标语言</label>
+            <span class="select"><select id="glossary-target"></select><svg><use href="#down"/></svg></span>
+            <button id="glossary-clear" class="quiet">清空当前语言</button>
+          </div>
+          <textarea id="glossary-text" rows="3" spellcheck="false" aria-label="称谓与译名，每行一组原文等于译名"></textarea>
+          <div class="row">
+            <small>手动译名保存在本机。自动上下文在本次翻译结束时清空。</small>
+            <button id="glossary-save" class="outline" disabled>保存译名</button>
+          </div>
+        </fieldset>
+      </details>
       <h2>字幕与隐私</h2>
       <label class="setting">悬浮字幕字号<span class="row"><input id="fontSize" type="range" min="16" max="46"><output for="fontSize"></output></span></label>
       <label class="setting"><span>保存翻译历史<small>在本机保留原文、译文和字幕路径</small></span><input type="checkbox" id="saveHistory" role="switch"></label>

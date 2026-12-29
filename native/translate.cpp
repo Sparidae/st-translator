@@ -171,6 +171,9 @@ int wmain(int argc, wchar_t **argv) {
     std::string instruction, text;
     while (std::getline(std::cin, instruction) && std::getline(std::cin, text)) {
         try {
+            // Keep one physical line per field in the pipe while preserving model prompt layouts.
+            std::replace(instruction.begin(), instruction.end(), '\x1e', '\n');
+            std::replace(text.begin(), text.end(), '\x1e', '\n');
             const auto result = translate(ctx, batch, sampler, cached, instruction, text, live, im_end);
             std::cout << '+' << result << std::endl;
         } catch (const std::exception &error) {

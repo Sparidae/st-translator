@@ -8,10 +8,16 @@
 
 ## 使用
 
-1. 在「设置」下载需要的语音模型和翻译模型。实时字幕推荐 [SenseVoiceSmall INT8](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17)（239 MB），文件识别可选 [Whisper Base 或 Small](https://huggingface.co/ggerganov/whisper.cpp)。文本翻译可选 [HY-MT1.5 Q4](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)（约 1.13 GB）或 [Zhiyi V5 0.5B Q4](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B)（约 322 MB）。手动指定相同的源语言和目标语言可仅转写。
+1. 在「设置」下载需要的语音模型和翻译模型。实时字幕推荐 [SenseVoiceSmall INT8](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17)（239 MB），文件识别可选多语版 [Whisper](https://huggingface.co/ggerganov/whisper.cpp) 的 Tiny、Base、Small、Medium、Large V3 Turbo 或 Large V3。实时识别也可选择这些模型，Whisper 按停顿整段出字。文本翻译可选 [HY-MT1.5 Q4](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)（约 1.13 GB）或 [Zhiyi V5 0.5B Q4](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B)（约 322 MB）。手动指定相同的源语言和目标语言可仅转写。
 2. 在「实时字幕」选择源语言和目标语言后打开开关，捕获默认播放设备的混音。SenseVoiceSmall 会沿用已确认的语种，出现持续的新语种证据时再切换。预览优先修正句尾，停顿后校正整句。短句开头可能暂时识别错误，若只听日语可将源语言固定为日语。默认播放设备变化时应用会尝试重连。
 3. 将音视频拖入「文件翻译」。SRT 或 LRC 写在源文件旁，重名时自动编号。视频使用第一条音轨，生成外挂字幕，不改变原媒体。勾选双语后同时导出原文和译文。
 4. 悬浮字幕显示在主窗口所在屏幕下方，鼠标可穿透。关闭主窗口会隐藏到托盘。右键托盘可停止实时翻译或退出应用。
+
+### 称谓与上下文
+
+打开「设置 → 称谓与译名」，选择目标语言，每行写一组，例如 `お兄ちゃん=哥哥`。点击「保存译名」，下次翻译时生效。删掉相应行并保存就能移除。手动词表保存在本机设置里，与是否保存历史无关。
+
+同一个文件或实时会话里，翻译器最多保留最近 32 条同语种定稿。再次出现称谓时优先参考包含它的原译文，其他情况下参考相邻的定稿。切换源语言或结束任务后清除这段临时记忆。手动词表优先于自动参考，模型仍可能在整句里省略或误译称呼。为了减少反复改写，实时原文先出现，译文等到有一些上下文再更新。
 
 ### 设备与负载
 
@@ -19,12 +25,12 @@
 
 ### 模型下载与代理
 
-「测试连通性」请求五个模型的文件头，跟随 Hugging Face 下载重定向并核对文件类型。开启「使用代理」只改变应用内模型测试和下载的连接方式，按顺序读取 `HTTPS_PROXY`、`ALL_PROXY` 和 Windows 手动代理。关闭 Windows 代理时也可以明确选择使用已保存的本机回环代理。支持 HTTP/HTTPS 代理，不修改系统代理。若使用 PAC 自动配置，请改用手动代理地址或上述环境变量。也可把[清单](src-tauri/src/models.rs)里的模型原名文件放进「模型目录」。
+「测试连通性」请求模型清单中各文件的文件头，跟随 Hugging Face 下载重定向并核对文件类型。开启「使用代理」只改变应用内模型测试和下载的连接方式，按顺序读取 `HTTPS_PROXY`、`ALL_PROXY` 和 Windows 手动代理。关闭 Windows 代理时也可以明确选择使用已保存的本机回环代理。支持 HTTP/HTTPS 代理，不修改系统代理。若使用 PAC 自动配置，请改用手动代理地址或上述环境变量。也可把[清单](src-tauri/src/models.rs)里的模型原名文件放进「模型目录」。
 
 ### 数据与网络
 
 - 模型在 `%LOCALAPPDATA%\app.sttranslator.desktop\models`，与安装目录分开。原生 GGML / GGUF 模型不兼容 faster-whisper 的 CTranslate2 权重。
-- 下载从 Hugging Face 及其文件分发服务获取，完成后核对 SHA-256。手动导入仅核对文件名和大小，应使用可信模型。模型使用条款见 [SenseVoiceSmall](https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md)、[Whisper](https://github.com/openai/whisper#license) 和 [HY-MT1.5](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/blob/main/License.txt)。
+- 下载从 Hugging Face 及其文件分发服务获取，完成后核对 SHA-256。手动导入仅核对文件名和大小，应使用可信模型。模型使用条款见 [SenseVoiceSmall](https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md)、[Whisper](https://github.com/openai/whisper#license)、[Zhiyi](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B) 和 [HY-MT1.5](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/blob/main/License.txt)。
 - 实时音频只在内存中分段，不读麦克风。可选的历史记录默认关闭。启用后，最近 20 次任务的文字和输出路径会明文保存在上述数据目录的 `library.json`。关闭保存不会清除旧记录。清空历史不删除字幕。
 - 应用在测试模型连接、下载模型或检查、安装更新时主动访问网络。Windows 如缺少 WebView2，安装程序可能联网安装该运行库。
 - 翻译和文件处理一次执行一个任务。连续讲话最长约 5 秒分段。气声、重叠对白、音乐可能导致漏字或误识别。持续过载时优先处理较新的声音，可能跳过较早的句子。实时翻译出现重复或过长的异常生成会撤回该句并继续。
@@ -41,6 +47,6 @@ pwsh -File scripts/prepare-sense.ps1
 npm run tauri -- build --ci -- --locked
 ```
 
-安装包位于 `src-tauri/target/release/bundle/nsis/`。开发时运行 `npm run tauri dev`。可用 `pwsh -File scripts/fetch-models.ps1` 将全部权重预下载到 `.build/models/`，再放入应用模型目录。应用发布不捆绑模型。
+安装包位于 `src-tauri/target/release/bundle/nsis/`。开发时运行 `npm run tauri dev`。可用 `pwsh -File scripts/fetch-models.ps1` 将默认权重预下载到 `.build/models/`，再放入应用模型目录。额外模型可使用脚本的 `-Id` 参数选择。应用发布不捆绑模型。
 
 版本以 [Cargo.toml](src-tauri/Cargo.toml) 的 package.version 为准。发布、更新签名和回退见 [发布手册](RELEASE.md)。

@@ -290,11 +290,61 @@ async function refresh() {
 async function save(key, value) {
   app.settings[key] = value;
   render();
-  try { await invoke('save_settings', { settings: app.settings }); }
+  try {
+    await invoke('save_settings', { settings: app.settings });
+    return true;
+  }
   catch (err) {
     report(err);
     await refresh().catch(report);
   }
+}
+
+function initGlossary() {
+  const target = $('#glossary-target');
+  const text = $('#glossary-text');
+  const clear = $('#glossary-clear');
+  const submit = $('#glossary-save');
+  const note = $('#glossary-status');
+  const examples = { zh: 'お兄ちゃん=哥哥', en: 'お兄ちゃん=Big brother', ja: '哥哥=お兄ちゃん', ko: '哥哥=오빠' };
+  let drafts = {};
+  for (const code of Object.keys(examples)) target.add(new Option(languages[code], code));
+  target.value = app.settings.target;
+  target.onchange = () => {
+    text.value = drafts[target.value] ?? app.settings.glossary[target.value] ?? '';
+    text.placeholder = '每行一组原文=译名，例如 ' + examples[target.value];
+    clear.disabled = !text.value;
+  };
+  target.onchange();
+  text.oninput = () => {
+    if (text.value === (app.settings.glossary[target.value] ?? '')) delete drafts[target.value];
+    else drafts[target.value] = text.value;
+    const pending = Object.keys(drafts);
+    note.textContent = pending.length ? pending.map(id => languages[id]).join('、') + '待保存' : '';
+    submit.disabled = !pending.length;
+    submit.textContent = pending.length > 1 ? '保存全部译名' : '保存译名';
+    clear.disabled = !text.value;
+  };
+  clear.onclick = () => {
+    text.value = '';
+    text.oninput();
+    text.focus();
+  };
+  submit.onclick = async () => {
+    const updated = { ...app.settings.glossary, ...drafts };
+    for (const key of Object.keys(updated)) if (!updated[key].trim()) delete updated[key];
+    $('#glossary-editor').disabled = true;
+    $('#error').hidden = true;
+    note.textContent = '正在保存…';
+    if (await save('glossary', updated)) {
+      drafts = {};
+      submit.disabled = true;
+      submit.textContent = '保存译名';
+      note.textContent = app.mode === 'idle' ? '已保存' : '已保存，下次翻译生效';
+      target.onchange();
+    } else note.textContent = '保存失败，已保留草稿';
+    $('#glossary-editor').disabled = false;
+  };
 }
 
 async function updateApp() {
@@ -339,6 +389,7 @@ async function init() {
   }
   await refresh();
   for (const button of document.querySelectorAll('nav button')) button.onclick = () => navigate(button.dataset.page);
+  $('#glossary').addEventListener('toggle', initGlossary, { once: true });
   $('#liveAsr').onchange = e => selectModel('liveAsr', e.target.value);
   $('#device').onchange = e => selectModel('device', e.target.value);
   for (const id of ['source', 'target']) $('#' + id).onchange = e => save(id, e.target.value);
