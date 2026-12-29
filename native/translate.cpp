@@ -1,5 +1,6 @@
-#include "llama.h"
+#include "llama-ext.h"
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -19,13 +20,16 @@ static bool repeating(const llama_token *begin, int size) {
     return false;
 }
 
-// HY-MT1.5 uses one user message per subtitle, without a system prompt.
 static std::string translate(llama_context *ctx, llama_batch_ext *batch, llama_sampler *sampler,
                              std::vector<llama_token> &cached, const std::string &instruction,
-                             const std::string &text, bool live) {
+                             const std::string &text, bool live, llama_token im_end) {
     const auto *vocab = llama_model_get_vocab(llama_get_model(ctx));
-    const std::string prefix = "<｜hy_begin▁of▁sentence｜><｜hy_User｜>" + instruction + "\n\n";
-    const std::string prompt = prefix + text + "<｜hy_Assistant｜>";
+    const bool zhiyi = im_end != LLAMA_TOKEN_NULL;
+    const std::string prefix = zhiyi
+        ? "<|im_start|>system\n" + instruction + "<|im_end|>\n<|im_start|>user\n"
+        : "<｜hy_begin▁of▁sentence｜><｜hy_User｜>" + instruction + "\n\n";
+    const std::string prompt = prefix + text +
+        (zhiyi ? "<|im_end|>\n<|im_start|>assistant\n" : "<｜hy_Assistant｜>");
     llama_token tokens[512];
     const int count = llama_tokenize(vocab, prompt.data(), static_cast<int>(prompt.size()),
                                     tokens, 512, false, true);
@@ -59,7 +63,7 @@ static std::string translate(llama_context *ctx, llama_batch_ext *batch, llama_s
         if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0)
             throw std::runtime_error("翻译模型解码失败");
         const auto token = llama_sampler_sample(sampler, ctx, -1);
-        if (llama_vocab_is_eog(vocab, token)) {
+        if (llama_vocab_is_eog(vocab, token) || token == im_end) {
             complete = true;
             break;
         }
@@ -89,41 +93,85 @@ static std::string translate(llama_context *ctx, llama_batch_ext *batch, llama_s
 }
 
 int wmain(int argc, wchar_t **argv) {
-    const bool live = argc == 3 && std::wstring_view(argv[2]) == L"--live";
-    if (argc != 2 && !live) return 1;
+    if (argc < 2) return 1;
+    bool live = false, vulkan = false, zhiyi = false;
+    for (int i = 2; i < argc; ++i) {
+        const std::wstring_view flag(argv[i]);
+        if (flag == L"--live") live = true;
+        else if (flag == L"--vulkan") vulkan = true;
+        else if (flag == L"--zhiyi") zhiyi = true;
+        else return 1;
+    }
+    // The Windows SIMD backends use LLVM OpenMP, which otherwise spins between calls.
+    _putenv_s("KMP_BLOCKTIME", "0");
+    _putenv_s("OMP_WAIT_POLICY", "PASSIVE");
+    _putenv_s("OMP_THREAD_LIMIT", "4");
     ggml_backend_load_all_from_path(".");
+    ggml_backend_dev_t devices[2] = {};
+    if (vulkan) {
+        auto *backend = ggml_backend_load("vulkan/ggml-vulkan.dll");
+        if (backend) {
+            for (size_t i = 0; i < ggml_backend_reg_dev_count(backend); ++i) {
+                auto *dev = ggml_backend_reg_dev_get(backend, i);
+                const auto type = ggml_backend_dev_type(dev);
+                if (type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU)
+                    devices[0] = dev;
+                if (type == GGML_BACKEND_DEVICE_TYPE_GPU) break;
+            }
+        }
+        if (!devices[0]) {
+            std::cout << "-没有可用的 Vulkan 显卡，请更新显卡驱动或选择 CPU" << std::endl;
+            return 1;
+        }
+    }
     llama_backend_init();
     auto params = llama_model_default_params();
-    params.n_gpu_layers = 0;
+    params.devices = devices;
+    params.n_gpu_layers = vulkan ? -1 : 0;
     auto *model = llama_model_load_from_file(std::filesystem::path(argv[1]).u8string().c_str(), params);
     if (!model) {
-        std::cout << "-无法加载 HY-MT 模型，请检查模型文件" << std::endl;
+        std::cout << (vulkan ? "-Vulkan 加载翻译模型失败，请检查显存和模型文件"
+                             : "-无法加载翻译模型，请检查模型文件") << std::endl;
+        return 1;
+    }
+    llama_token im_end = LLAMA_TOKEN_NULL;
+    if (zhiyi && llama_tokenize(llama_model_get_vocab(model), "<|im_end|>", 10, &im_end, 1, false, true) != 1) {
+        std::cout << "-智译模型缺少 ChatML 结束标记，请检查模型文件" << std::endl;
         return 1;
     }
     auto settings = llama_context_default_params();
     settings.n_ctx = 1024;
     settings.n_batch = 512;
-    settings.n_threads = settings.n_threads_batch = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u);
+    settings.n_threads = settings.n_threads_batch = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u);
     auto *ctx = llama_init_from_model(model, settings);
     if (!ctx) {
-        std::cout << "-无法初始化翻译模型，请检查可用内存" << std::endl;
+        std::cout << (vulkan ? "-Vulkan 初始化失败，请检查可用显存或选择 CPU"
+                             : "-无法初始化翻译模型，请检查可用内存") << std::endl;
+        return 1;
+    }
+    if (vulkan && !llama_get_memory_breakdown(ctx)[ggml_backend_dev_buffer_type(devices[0])].model) {
+        std::cout << "-翻译权重未载入 Vulkan 显卡，请检查驱动或选择 CPU" << std::endl;
         return 1;
     }
     auto *batch = llama_batch_ext_init(ctx);
     auto *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    llama_sampler_chain_add(sampler, llama_sampler_init_top_k(20));
-    llama_sampler_chain_add(sampler, llama_sampler_init_penalties(
-        llama_vocab_n_tokens(llama_model_get_vocab(model)), 64, 1.05f, 0, 0));
-    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.6f, 1));
-    llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.7f));
-    llama_sampler_chain_add(sampler, llama_sampler_init_dist(42));
+    if (zhiyi) {
+        llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
+    } else {
+        llama_sampler_chain_add(sampler, llama_sampler_init_top_k(20));
+        llama_sampler_chain_add(sampler, llama_sampler_init_penalties(
+            llama_vocab_n_tokens(llama_model_get_vocab(model)), 64, 1.05f, 0, 0));
+        llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.6f, 1));
+        llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.7f));
+        llama_sampler_chain_add(sampler, llama_sampler_init_dist(42));
+    }
 
     std::cout << "+ready" << std::endl;
     std::vector<llama_token> cached;
     std::string instruction, text;
     while (std::getline(std::cin, instruction) && std::getline(std::cin, text)) {
         try {
-            const auto result = translate(ctx, batch, sampler, cached, instruction, text, live);
+            const auto result = translate(ctx, batch, sampler, cached, instruction, text, live, im_end);
             std::cout << '+' << result << std::endl;
         } catch (const std::exception &error) {
             llama_memory_clear(llama_get_memory(ctx), false);

@@ -54,11 +54,7 @@
         <svg><use href="#speaker"/></svg><strong>系统播放声音</strong>
         <label class="row">实时识别
           <span class="select">
-            <select id="liveAsr">
-              <option value="sense">SenseVoiceSmall INT8</option>
-              <option value="base">Whisper Base</option>
-              <option value="small">Whisper Small</option>
-            </select>
+            <select id="liveAsr"></select>
             <svg><use href="#down"/></svg>
           </span>
         </label>
@@ -100,7 +96,39 @@
           <span id="connection-result" role="status"></span>
           <button id="test-connection" class="outline">测试连通性</button>
         </div>
-        <div id="models"></div>
+        <fieldset id="models">
+          <div class="setting">
+            <label for="model-liveAsr">实时识别</label>
+            <div class="model-info">
+              <div class="row">
+                <span class="select"><select id="model-liveAsr"></select><svg><use href="#down"/></svg></span>
+              </div>
+              <small></small>
+            </div>
+            <div class="install"></div>
+          </div>
+          <div class="setting">
+            <label for="model-asr">文件识别</label>
+            <div class="model-info">
+              <div class="row">
+                <span class="select"><select id="model-asr"></select><svg><use href="#down"/></svg></span>
+              </div>
+              <small></small>
+            </div>
+            <div class="install"></div>
+          </div>
+          <div class="setting">
+            <label for="model-mt">文本翻译</label>
+            <div class="model-info">
+              <div class="row">
+                <span class="select"><select id="model-mt"></select><svg><use href="#down"/></svg></span>
+                <span class="select"><select id="device" aria-label="文本翻译设备"><option value="cpu">CPU</option><option value="vulkan">GPU (Vulkan)</option></select><svg><use href="#down"/></svg></span>
+              </div>
+              <small></small>
+            </div>
+            <div class="install"></div>
+          </div>
+        </fieldset>
       </fieldset>
       <h2>字幕与隐私</h2>
       <label class="setting">悬浮字幕字号<span class="row"><input id="fontSize" type="range" min="16" max="46"><output for="fontSize"></output></span></label>

@@ -8,14 +8,18 @@
 
 ## 使用
 
-1. 在「设置」下载需要的语音模型和翻译模型。实时字幕推荐 [SenseVoiceSmall INT8](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17)（239 MB），文件识别可选 [Whisper Base 或 Small](https://huggingface.co/ggerganov/whisper.cpp)。翻译使用 [HY-MT1.5 Q4](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)（约 1.13 GB）。手动指定相同的源语言和目标语言可仅转写。
-2. 在「实时字幕」选择源语言和目标语言后打开开关，捕获默认播放设备的混音。SenseVoiceSmall 会逐段检测语种，边听边更新同一行，停顿后定稿。短句开头可能暂时识别错误，若只听日语可将源语言固定为日语。默认播放设备变化时应用会尝试重连。
+1. 在「设置」下载需要的语音模型和翻译模型。实时字幕推荐 [SenseVoiceSmall INT8](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17)（239 MB），文件识别可选 [Whisper Base 或 Small](https://huggingface.co/ggerganov/whisper.cpp)。文本翻译可选 [HY-MT1.5 Q4](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)（约 1.13 GB）或 [Zhiyi V5 0.5B Q4](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B)（约 322 MB）。手动指定相同的源语言和目标语言可仅转写。
+2. 在「实时字幕」选择源语言和目标语言后打开开关，捕获默认播放设备的混音。SenseVoiceSmall 会沿用已确认的语种，出现持续的新语种证据时再切换。预览优先修正句尾，停顿后校正整句。短句开头可能暂时识别错误，若只听日语可将源语言固定为日语。默认播放设备变化时应用会尝试重连。
 3. 将音视频拖入「文件翻译」。SRT 或 LRC 写在源文件旁，重名时自动编号。视频使用第一条音轨，生成外挂字幕，不改变原媒体。勾选双语后同时导出原文和译文。
 4. 悬浮字幕显示在主窗口所在屏幕下方，鼠标可穿透。关闭主窗口会隐藏到托盘。右键托盘可停止实时翻译或退出应用。
 
+### 设备与负载
+
+「设置 → 本地模型」里分别选择实时识别、文件识别和文本翻译。默认使用 CPU，显卡支持 Vulkan 时可把文本翻译切到 GPU。语音识别仍在 CPU 上运行。首次加载 Vulkan 会有额外开销。如果显卡不兼容，请选择 CPU。设置显示的内存和显存是参考值，鼠标停在资源信息上可查看参考条件。[资源测量记录](RELEASE.md#013)
+
 ### 模型下载与代理
 
-「测试连通性」请求四个模型的文件头，跟随 Hugging Face 下载重定向并核对文件类型。开启「使用代理」只改变应用内模型测试和下载的连接方式，按顺序读取 `HTTPS_PROXY`、`ALL_PROXY` 和 Windows 手动代理。关闭 Windows 代理时也可以明确选择使用已保存的本机回环代理。支持 HTTP/HTTPS 代理，不修改系统代理。若使用 PAC 自动配置，请改用手动代理地址或上述环境变量。也可把[清单](src-tauri/src/models.rs)里的模型原名文件放进「模型目录」。
+「测试连通性」请求五个模型的文件头，跟随 Hugging Face 下载重定向并核对文件类型。开启「使用代理」只改变应用内模型测试和下载的连接方式，按顺序读取 `HTTPS_PROXY`、`ALL_PROXY` 和 Windows 手动代理。关闭 Windows 代理时也可以明确选择使用已保存的本机回环代理。支持 HTTP/HTTPS 代理，不修改系统代理。若使用 PAC 自动配置，请改用手动代理地址或上述环境变量。也可把[清单](src-tauri/src/models.rs)里的模型原名文件放进「模型目录」。
 
 ### 数据与网络
 

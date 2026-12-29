@@ -49,6 +49,15 @@ const WEIGHTS: &[Weight] = &[
         sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
     },
     Weight {
+        id: "zhiyi",
+        name: "Zhiyi V5 0.5B · Q4",
+        kind: "mt",
+        repo: "zhiyi-ime/zhiyi-ime-translator-0.5B/resolve/505f1b3a329e384b9280c4218b048f43645e7f80",
+        file: "zhiyi-mt-v5-1226-Q4_K_M.gguf",
+        bytes: 321_517_856,
+        sha256: "33aa67c7abf3b9edf1e61383921c9e39bc7b1653de999ce1a47beda275c9e309",
+    },
+    Weight {
         id: "hy",
         name: "HY-MT1.5 1.8B · Q4",
         kind: "mt",
@@ -66,6 +75,9 @@ pub struct Model {
     kind: &'static str,
     size: String,
     ready: bool,
+    threads: usize,
+    ram: &'static str,
+    vram: &'static str,
 }
 
 fn weight(id: &str) -> Result<&'static Weight, String> {
@@ -85,6 +97,10 @@ pub fn path(dir: &Path, id: &str) -> Result<PathBuf, String> {
     }
 }
 
+pub fn cpu_threads() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| (n.get() / 2).clamp(1, 4))
+}
+
 pub fn list(dir: &Path) -> Vec<Model> {
     WEIGHTS
         .iter()
@@ -98,6 +114,19 @@ pub fn list(dir: &Path) -> Vec<Model> {
                 format!("{:.0} MB", w.bytes as f64 / 1e6)
             },
             ready: path(dir, w.id).is_ok(),
+            threads: cpu_threads(),
+            ram: match w.id {
+                "sense" => "约 340 MB",
+                "base" => "约 350 MB",
+                "small" => "约 800 MB",
+                "zhiyi" => "约 640 MB",
+                _ => "约 2.0 GB",
+            },
+            vram: match w.id {
+                "hy" => "约 1.5 GB",
+                "zhiyi" => "约 740 MB",
+                _ => "",
+            },
         })
         .collect()
 }

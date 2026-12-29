@@ -9,15 +9,24 @@ pub struct Translator {
     child: Child,
     output: BufReader<ChildStdout>,
     live: bool,
+    zhiyi: bool,
 }
 
 impl Translator {
-    pub fn new(runtime: &Path, model: &Path, live: bool) -> Result<Self, String> {
+    pub fn new(
+        runtime: &Path,
+        model: &Path,
+        live: bool,
+        vulkan: bool,
+        zhiyi: bool,
+    ) -> Result<Self, String> {
         let dir = runtime.join("mt");
         let mut child = Command::new(dir.join("st-mt.exe"))
             .current_dir(dir)
             .arg(model)
             .args(live.then_some("--live"))
+            .args(vulkan.then_some("--vulkan"))
+            .args(zhiyi.then_some("--zhiyi"))
             .creation_flags(0x08000000) // CREATE_NO_WINDOW
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -29,6 +38,7 @@ impl Translator {
             child,
             output,
             live,
+            zhiyi,
         };
         engine.read_reply(|_| {})?;
         Ok(engine)
@@ -51,13 +61,28 @@ impl Translator {
             "en" => ("英语", "English"),
             _ => return Err("不支持的翻译目标语言".into()),
         };
-        let instruction = if source == "zh" || target == "zh" {
+        let instruction = if self.zhiyi {
+            let target_name = if target == "zh" { "Chinese" } else { en };
+            format!(
+                "Translate the input method candidate into {target_name}. Use the context only to pick the meaning. Output only the translation."
+            )
+        } else if source == "zh" || target == "zh" {
             format!("将以下文本翻译为{zh}，注意只需要输出翻译后的结果，不要额外解释：")
         } else {
             format!("Translate the following segment into {en}, without additional explanation.")
         };
         // Two lines per request. Only the model path is passed on the command line.
-        let text = text.replace(['\r', '\n'], " ");
+        let mut text = text.replace(['\r', '\n'], " ");
+        if self.zhiyi {
+            let language = match source {
+                "ja" => "Japanese",
+                "zh" => "Chinese",
+                "ko" => "Korean",
+                "en" => "English",
+                _ => "Text",
+            };
+            text = format!("{language}: {text}");
+        }
         writeln!(self.child.stdin.as_mut().unwrap(), "{instruction}\n{text}")
             .map_err(|e| format!("无法发送翻译请求：{e}"))?;
         self.read_reply(interim)

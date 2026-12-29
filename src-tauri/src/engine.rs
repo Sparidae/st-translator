@@ -116,8 +116,10 @@ pub fn run(
     } else {
         Some(Translator::new(
             runtime,
-            &models::path(weights, "hy")?,
+            &models::path(weights, &settings.mt)?,
             live,
+            settings.device == "vulkan",
+            settings.mt == "zhiyi",
         )?)
     };
     if live && settings.asr == "sense" {
@@ -133,7 +135,8 @@ pub fn run(
     let ctx = WhisperContext::new_with_params(models::path(weights, &settings.asr)?, params)
         .map_err(|e| format!("语音模型加载失败：{e}"))?;
     let mut state = ctx.create_state().map_err(|e| e.to_string())?;
-    let threads = std::thread::available_parallelism().map_or(4, |n| (n.get() / 2).clamp(1, 6));
+    let threads = models::cpu_threads();
+    let mut language = Language::default();
     let mut process = |offset: u64, mut audio: Vec<f32>| -> Result<(), String> {
         let duration = audio.len() as u64 / 16;
         if duration < 100 || !audio.iter().any(|x| x.abs() >= 0.001) {
@@ -188,7 +191,13 @@ pub fn run(
                 id,
                 start: offset + start,
                 end: offset + end,
-                source: source.to_owned(),
+                source: if live && settings.source == "auto" {
+                    language
+                        .observe(source, &original, duration, false)
+                        .unwrap()
+                } else {
+                    source.to_owned()
+                },
                 preview: live,
                 original,
                 translation: String::new(),
@@ -243,6 +252,59 @@ fn translate_line(
         None => line.original.clone(),
     };
     Ok(())
+}
+
+// Keep the confirmed language across utterances. Short conflicting drafts are
+// withheld until there is enough evidence instead of changing the label every frame.
+#[derive(Default)]
+struct Language {
+    current: String,
+    candidate: String,
+    count: u8,
+}
+
+impl Language {
+    fn observe(&mut self, detected: &str, text: &str, ms: u64, preview: bool) -> Option<String> {
+        let lang = if text.chars().any(|c| matches!(c, 'ぁ'..='ゖ' | 'ァ'..='ヺ')) {
+            "ja"
+        } else if text.chars().any(|c| matches!(c, '가'..='힣')) {
+            "ko"
+        } else {
+            detected
+        };
+        if !matches!(lang, "en" | "ja" | "zh" | "ko") {
+            return Some(if self.current.is_empty() {
+                "auto".into()
+            } else {
+                self.current.clone()
+            });
+        }
+        if self.candidate != lang {
+            self.candidate = lang.into();
+            self.count = 0;
+        }
+        self.count = self.count.saturating_add(1);
+        if self.current == lang {
+            return Some(self.current.clone());
+        }
+        let distinct = matches!(lang, "ja" | "ko");
+        let enough = if distinct {
+            self.count >= 2 && ms >= 480
+        } else {
+            self.count >= 3 && ms >= 900
+        };
+        if enough
+            || (!preview && (self.current.is_empty() || ms >= 1300 || (distinct && ms >= 600)))
+        {
+            self.current = lang.into();
+        } else if !self.current.is_empty() {
+            if preview {
+                return None;
+            }
+            return Some(self.current.clone());
+        }
+        Some(lang.into())
+    }
 }
 
 // Recognition keeps updating the current sentence while the translator is decoding.
@@ -301,21 +363,24 @@ fn stream(
         });
         let mut id = 1;
         let mut previous = String::new();
+        let mut language = Language::default();
+        let mut last_translation_ms = 0;
         let captured = capture::run(stop, true, |audio, preview| {
             let (mut source, mut original) = if audio.is_empty() {
                 (String::new(), String::new())
             } else {
                 asr.transcribe(&audio)?
             };
-            if settings.source != "auto" {
+            let ms = audio.len() as u64 / 16;
+            if audio.is_empty() {
+                language = Language::default();
+            } else if settings.source != "auto" {
                 source.clone_from(&settings.source);
-            } else if original
-                .chars()
-                .any(|ch| matches!(ch, 'ぁ'..='ゖ' | 'ァ'..='ヺ'))
-            {
-                source = "ja".into();
-            } else if original.chars().any(|ch| matches!(ch, '가'..='힣')) {
-                source = "ko".into();
+            } else if original.chars().any(char::is_alphanumeric) {
+                let Some(lang) = language.observe(&source, &original, ms, preview) else {
+                    return Ok(());
+                };
+                source = lang;
             }
             // Normalize changing token boundaries before comparing Japanese drafts.
             if source == "ja" && !original.chars().any(|ch| ch.is_ascii_alphabetic()) {
@@ -341,8 +406,14 @@ fn stream(
             }
             if preview {
                 previous.clone_from(&line.original);
+                // Render every source revision. Coalesce expensive translation restarts.
+                if last_translation_ms != 0 && ms < last_translation_ms + 450 {
+                    return Ok(());
+                }
+                last_translation_ms = ms;
             } else {
                 previous.clear();
+                last_translation_ms = 0;
                 id += 1;
             }
             line.preview = preview;

@@ -149,9 +149,15 @@ details button { margin-bottom: 14px }
 #settings h2:not(:first-child) { margin-top: var(--space) }
 #settings h2 { margin-bottom: 4px }
 .setting small { margin-top: 2px }
-.setting .name { flex: 1; min-width: 0; overflow-wrap: anywhere }
-.setting .ready { color: var(--accent); font-size: 13px }
-.setting .transfer { width: 96px; font-size: 12px; text-align: right }
+#models .setting { display: grid; grid-template-columns: 78px minmax(0, 1fr) 96px; gap: 14px; padding: 10px 0 }
+#models .select { margin-top: 0; min-width: 0 }
+#models .select:first-child { flex: 1; max-width: 290px }
+#models .select svg { top: 10px }
+#models select { height: 36px; padding: 0 36px 0 12px }
+#models small { margin-top: 5px }
+#models .install { text-align: right }
+#models .transfer { font-size: 12px }
+#models .ready { color: var(--accent); font-size: 13px }
 .setting output { min-width: 38px; text-align: right }
 #connection-result { flex: 1; min-width: 0; text-align: right; font-size: 13px; overflow-wrap: anywhere; user-select: text }
 #connection-result:not(.danger) { color: var(--accent) }

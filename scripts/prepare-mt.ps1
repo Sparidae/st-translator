@@ -4,9 +4,9 @@ $PSNativeCommandUseErrorActionPreference = $true
 $root = Split-Path -Parent $PSScriptRoot
 $build = New-Item -ItemType Directory -Force -Path "$root/.build/mt"
 $out = New-Item -ItemType Directory -Force -Path "$root/src-tauri/runtime/mt"
-$tag = 'b13792'
+$tag = 'b13793'
 $source = "llama.cpp-$tag"
-$binary = "llama-$tag-bin-win-cpu-x64.zip"
+$binary = "llama-$tag-bin-win-vulkan-x64.zip"
 
 function Get-VerifiedArchive($Url, $File, $Sha256) {
     if (!(Test-Path -LiteralPath $File)) {
@@ -19,10 +19,13 @@ function Get-VerifiedArchive($Url, $File, $Sha256) {
 
 Push-Location -LiteralPath $build.FullName
 try {
-    Get-VerifiedArchive "https://github.com/ggml-org/llama.cpp/releases/download/$tag/$binary" $binary '1e39b545b983fac538987761af0f28989606d8886d16d9f82e7e79c3afeec4eb'
-    Get-VerifiedArchive "https://codeload.github.com/ggml-org/llama.cpp/zip/refs/tags/$tag" "$source.zip" 'cea54702beb311011a7501249228dff62fcc1fcf5c6f9a1ffa909bba9df51e9a'
-    tar.exe -xf "$source.zip" "$source/include" "$source/ggml/include" "$source/LICENSE"
+    Get-VerifiedArchive "https://github.com/ggml-org/llama.cpp/releases/download/$tag/$binary" $binary '28b10b5de1dda70fd482254c165fc43b081ff696482aab792651de31e6ef547d'
+    Get-VerifiedArchive "https://codeload.github.com/ggml-org/llama.cpp/zip/refs/tags/$tag" "$source.zip" 'a4377a5f7f2b9ad1a327017092170ed5ef1fa2a42918fde461a85fd279ed09e7'
+    tar.exe -xf "$source.zip" "$source/include" "$source/ggml/include" "$source/src/llama-ext.h" "$source/src/llama-arch.h" "$source/LICENSE"
     tar.exe -xf $binary -C $out.FullName llama.dll ggml.dll ggml-base.dll 'ggml-cpu-*.dll' libomp.dll LICENSE-LLVM-OpenMP
+    # Keep Vulkan outside the automatic CPU backend search path.
+    $vulkan = New-Item -ItemType Directory -Force -Path "$out/vulkan"
+    tar.exe -xf $binary -C $vulkan.FullName ggml-vulkan.dll
     Copy-Item -LiteralPath "$source/LICENSE" -Destination "$out/LICENSE-llama.cpp"
 
     $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -37,14 +40,14 @@ try {
     }
 
     # The upstream Windows bundle ships DLLs without import libraries.
-    foreach ($name in 'llama', 'ggml') {
+    foreach ($name in 'llama', 'ggml', 'ggml-base') {
         $symbols = dumpbin.exe /nologo /exports "$out/$name.dll" | ForEach-Object {
-            if ($_ -match '^\s+\d+\s+\w+\s+\w+\s+((?:llama|ggml)_\w+)$') { $Matches[1] }
+            if ($_ -match '^\s+\d+\s+\w+\s+\w+\s+((?:llama|ggml)_\w+|\?llama_get_memory_breakdown@@\S+)$') { $Matches[1] }
         }
         @("LIBRARY $name.dll", 'EXPORTS') + $symbols | Set-Content -Encoding ascii "$name.def"
         lib.exe /nologo /machine:x64 "/def:$name.def" "/out:$name.lib"
     }
-    cl.exe /nologo /std:c++17 /utf-8 /O2 /EHsc /MD "/I$source/include" "/I$source/ggml/include" "$root/native/translate.cpp" llama.lib ggml.lib "/Fe:$out/st-mt.exe"
+    cl.exe /nologo /std:c++17 /utf-8 /O2 /EHsc /MD "/I$source/include" "/I$source/ggml/include" "/I$source/src" "$root/native/translate.cpp" llama.lib ggml.lib ggml-base.lib "/Fe:$out/st-mt.exe"
 } finally {
     Pop-Location
 }

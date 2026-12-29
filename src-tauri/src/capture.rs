@@ -244,7 +244,7 @@ fn split(
                     && segment.len() < 5 * RATE as usize
                 {
                     if previews
-                        && ((quiet == 0 && active >= 10 && (active - 10).is_multiple_of(9))
+                        && ((quiet == 0 && active >= 10 && (active - 10).is_multiple_of(12))
                             || (quiet == 3 && active >= 9))
                     {
                         submit(segment.clone(), true);

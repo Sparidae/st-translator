@@ -57,6 +57,8 @@ fn save_settings(desktop: State<Desktop>, settings: Settings) -> Result<(), Stri
         || !langs.contains(&settings.target.as_str())
         || !matches!(settings.asr.as_str(), "base" | "small")
         || !matches!(settings.live_asr.as_str(), "sense" | "base" | "small")
+        || !matches!(settings.mt.as_str(), "hy" | "zhiyi")
+        || !matches!(settings.device.as_str(), "cpu" | "vulkan")
         || !matches!(settings.format.as_str(), "srt" | "lrc")
         || !(16..=46).contains(&settings.font_size)
     {
@@ -166,7 +168,7 @@ fn start(app: AppHandle, input: Option<PathBuf>) -> Result<(), String> {
     }
     models::path(&desktop.models, &settings.asr)?;
     if settings.target != settings.source {
-        models::path(&desktop.models, "hy")?;
+        models::path(&desktop.models, &settings.mt)?;
     }
     let live = input.is_none();
     let mode = if live { "live" } else { "file" };

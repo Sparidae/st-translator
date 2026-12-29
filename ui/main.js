@@ -7,6 +7,7 @@ const languages = { auto: '自动检测', zh: '中文', en: '英语', ja: '日�
 const transcripts = { file: $('#lines'), live: $('#live-lines') };
 const status = { file: {}, live: {} };
 const downloads = new Map();
+let savingModel = false;
 let app, page = 'file', path = '', update = null;
 
 function element(tag, text, className) {
@@ -55,14 +56,17 @@ function navigate(next) {
 }
 
 function missingModels() {
-  const { source, target, asr, liveAsr } = app.settings;
+  const { source, target, asr, liveAsr, mt } = app.settings;
   const recognizer = page === 'live' ? liveAsr : asr;
-  return app.models.filter(m => !m.ready && (m.id === recognizer || (m.kind === 'mt' && source !== target)));
+  return app.models.filter(m => !m.ready && (m.id === recognizer || (m.id === mt && source !== target)));
 }
 
 function render() {
   const busy = app.mode !== 'idle';
   const { settings } = app;
+  $('#models').disabled = busy || savingModel;
+  $('#liveAsr').disabled = busy || savingModel || downloads.has(settings.liveAsr);
+  $('#device').disabled = downloads.has(settings.mt);
   $('#clear').hidden = page !== 'history' || !app.history.length;
   $('#update').disabled = busy || $('#update').hasAttribute('aria-busy');
   for (const mode of ['file', 'live']) {
@@ -87,7 +91,7 @@ function render() {
   $('#live-lines').hidden = file;
   $('#languages').hidden = file && active;
   $('#options').hidden = !file || active;
-  for (const field of document.querySelectorAll('#languages select, #liveAsr, #options input, #bilingual')) {
+  for (const field of document.querySelectorAll('#languages select, #options input, #bilingual')) {
     field.disabled = busy;
   }
   if (!file && !$('#live-lines p')) {
@@ -197,49 +201,74 @@ function renderHistory() {
   }
 }
 
+async function selectModel(key, value) {
+  savingModel = true;
+  await save(key, value);
+  savingModel = false;
+  renderModels();
+  render();
+}
+
+async function downloadModel(id) {
+  downloads.set(id, null);
+  $('#useProxy').disabled = true;
+  $('#error').hidden = true;
+  renderModels();
+  render();
+  try { await invoke('download_model', { id }); }
+  catch (err) { report(err); }
+  finally {
+    downloads.delete(id);
+    $('#useProxy').disabled = downloads.size > 0 || $('#test-connection').disabled;
+    await refresh().catch(report);
+  }
+}
+
 function renderModels() {
-  const list = $('#models');
-  list.replaceChildren();
-  for (const model of app.models) {
-    const row = element('div', '', 'setting');
-    const info = element('label', model.name, 'name');
-    if (model.kind === 'asr') {
-      const radio = element('input');
-      radio.type = 'radio';
-      radio.name = 'asr';
-      radio.id = model.id;
-      radio.checked = app.settings.asr === model.id;
-      radio.onchange = () => save('asr', model.id);
-      info.htmlFor = radio.id;
-      row.append(radio);
+  const { device, liveAsr } = app.settings;
+  $('#device').value = device;
+  for (const key of ['liveAsr', 'asr', 'mt']) {
+    const select = $('#model-' + key);
+    const row = select.closest('.setting');
+    const choices = app.models.filter(m => m.kind === key ||
+      (key === 'liveAsr' && (m.kind === 'live' || m.kind === 'asr')));
+    const model = choices.find(m => m.id === app.settings[key]);
+    select.replaceChildren(...choices.map(m => new Option(m.name, m.id)));
+    select.value = model.id;
+    select.disabled = downloads.has(model.id);
+    select.onchange = () => selectModel(key, select.value);
+    if (key === 'liveAsr') {
+      $('#liveAsr').replaceChildren(...choices.map(m => new Option(m.name, m.id)));
+      $('#liveAsr').value = liveAsr;
     }
-    const usage = { asr: '文件识别模型', live: '实时识别专用', mt: '文本翻译' };
-    info.append(element('small', usage[model.kind] + ' · ' + model.size));
-    row.append(info);
-    if (model.ready) row.append(element('span', '已安装', 'ready'));
-    else if (downloads.has(model.id)) row.append(downloads.get(model.id));
-    else {
+
+    const usage = key === 'mt' && device === 'vulkan'
+      ? 'Vulkan · 显存' + model.vram
+      : 'CPU · 最多 ' + model.threads + ' 线程 · 内存' + model.ram;
+    const detail = row.querySelector('small');
+    detail.textContent = usage + ' · 下载 ' + model.size;
+    const gpu = key === 'mt' && device === 'vulkan';
+    const measured = model.id === 'sense' ? '约 5–6%' :
+      model.id === 'hy' ? (gpu ? '约 3.7%' : '约 8.8%') :
+      model.id === 'zhiyi' ? (gpu ? '约 1.8%' : '约 2.7%') : '';
+    detail.title = measured ? '实时回放参考 · Ryzen 7 9800X3D / RTX 5070 Ti · 此模型进程平均占整机 CPU ' + measured :
+      '内存为估算值，实际用量随音频和硬件变化';
+    const install = row.querySelector('.install');
+    if (model.ready) install.replaceChildren(element('span', '已安装', 'ready'));
+    else if (downloads.has(model.id)) {
+      const value = downloads.get(model.id);
+      const transfer = element('div', '', 'transfer');
+      transfer.dataset.model = model.id;
+      const progress = element('progress');
+      progress.max = 100;
+      if (value !== null) progress.value = value;
+      transfer.append(element('span', value === null ? '准备下载…' : value + '%'), progress);
+      install.replaceChildren(transfer);
+    } else {
       const button = element('button', '下载', 'outline');
-      button.onclick = async () => {
-        const transfer = element('div', '', 'transfer');
-        const progress = element('progress');
-        progress.max = 100;
-        transfer.append(element('span', '准备下载…'), progress);
-        downloads.set(model.id, transfer);
-        $('#useProxy').disabled = true;
-        button.replaceWith(transfer);
-        $('#error').hidden = true;
-        try { await invoke('download_model', { id: model.id }); }
-        catch (err) { report(err); }
-        finally {
-          downloads.delete(model.id);
-          $('#useProxy').disabled = downloads.size > 0 || $('#test-connection').disabled;
-          refresh().catch(report);
-        }
-      };
-      row.append(button);
+      button.onclick = () => downloadModel(model.id);
+      install.replaceChildren(button);
     }
-    list.append(row);
   }
 }
 
@@ -249,7 +278,7 @@ async function refresh() {
   $('#models-folder').title = app.modelDir;
   $('#update').hidden = !app.updateEnabled;
   if (!update) $('#update-note').textContent = '听译 ' + app.version + (app.updateEnabled ? '' : ' · 此版本未配置在线更新');
-  for (const id of ['source', 'target', 'liveAsr', 'fontSize']) $('#' + id).value = app.settings[id];
+  for (const id of ['source', 'target', 'fontSize']) $('#' + id).value = app.settings[id];
   $('output').value = app.settings.fontSize + ' px';
   for (const id of ['saveHistory', 'bilingual', 'useProxy']) $('#' + id).checked = app.settings[id];
   $('input[value=' + app.settings.format + ']').checked = true;
@@ -310,7 +339,9 @@ async function init() {
   }
   await refresh();
   for (const button of document.querySelectorAll('nav button')) button.onclick = () => navigate(button.dataset.page);
-  for (const id of ['source', 'target', 'liveAsr']) $('#' + id).onchange = e => save(id, e.target.value);
+  $('#liveAsr').onchange = e => selectModel('liveAsr', e.target.value);
+  $('#device').onchange = e => selectModel('device', e.target.value);
+  for (const id of ['source', 'target']) $('#' + id).onchange = e => save(id, e.target.value);
   for (const id of ['bilingual', 'saveHistory']) $('#' + id).onchange = e => save(id, e.target.checked);
   $('#useProxy').onchange = async e => {
     $('#connection-result').textContent = '';
@@ -383,10 +414,13 @@ async function init() {
     if (follow) lines.scrollTop = lines.scrollHeight;
   });
   await listen('download-progress', ({ payload }) => {
-    const transfer = downloads.get(payload.id);
-    if (!transfer) return;
-    transfer.querySelector('span').textContent = Math.round(payload.progress) + '%';
-    transfer.querySelector('progress').value = payload.progress;
+    if (!downloads.has(payload.id)) return;
+    const value = Math.round(payload.progress);
+    downloads.set(payload.id, value);
+    for (const transfer of document.querySelectorAll('#models .transfer[data-model="' + payload.id + '"]')) {
+      transfer.querySelector('span').textContent = value + '%';
+      transfer.querySelector('progress').value = value;
+    }
   });
   await webviewWindow.getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
     if (app.mode !== 'idle') return;

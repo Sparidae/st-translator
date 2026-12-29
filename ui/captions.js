@@ -2,26 +2,53 @@ import { mergeLine } from './live-line.js';
 
 const box = document.querySelector('section');
 const [source, target] = box.children;
-let clear, latest;
+let latest, visibleId, expiry, handoff;
+
+function paint(fontSize, bilingual) {
+  clearTimeout(handoff);
+  handoff = null;
+  clearTimeout(expiry);
+  const { id, original, translation, preview } = latest;
+  const top = bilingual && original !== translation ? original : '';
+  if (!translation && (!preview || !top)) {
+    box.hidden = true;
+    return;
+  }
+
+  expiry = setTimeout(() => { box.hidden = true; }, 6500);
+  const fresh = id !== visibleId;
+  if (!fresh && !box.hidden && source.textContent === top && target.textContent === translation) return;
+  if (fresh) box.style.fontSize = fontSize + 'px';
+  visibleId = id;
+  box.hidden = false;
+  if (source.textContent !== top) source.textContent = top;
+  if (target.textContent !== translation) target.textContent = translation;
+
+  // Shrink only when the current sentence outgrows the window.
+  const height = box.offsetHeight;
+  if (height > innerHeight) {
+    const size = parseInt(box.style.fontSize);
+    box.style.fontSize = Math.max(14, Math.floor(size * (innerHeight - 18) / (height - 18))) + 'px';
+  }
+}
+
 window.__TAURI__.event.listen('caption', ({payload}) => {
-  if (payload && latest && payload.line.id < latest.id) return;
-  clearTimeout(clear);
   if (!payload) {
-    latest = null;
+    clearTimeout(expiry);
+    clearTimeout(handoff);
+    latest = visibleId = handoff = null;
     box.hidden = true;
     source.textContent = target.textContent = '';
     return;
   }
   const { line, fontSize, bilingual } = payload;
-  if (line.id !== latest?.id) box.style.fontSize = fontSize + 'px';
+  if (latest && line.id < latest.id) return;
   latest = mergeLine(latest, line);
-  const original = bilingual && latest.original !== latest.translation ? latest.original : '';
-  box.hidden = !latest.translation && (!latest.preview || !original);
-  if (box.hidden) return;
-  if (source.textContent !== original) source.textContent = original;
-  if (target.textContent !== latest.translation) target.textContent = latest.translation;
-  while (box.offsetHeight > innerHeight && parseInt(box.style.fontSize) > 14) {
-    box.style.fontSize = (parseInt(box.style.fontSize) - 1) + 'px';
+
+  // Hold the previous pair briefly, never pair the new source with the old translation.
+  if (line.id !== visibleId && !box.hidden && target.textContent && line.preview && !latest.translation) {
+    if (bilingual) handoff ??= setTimeout(() => paint(fontSize, bilingual), 240);
+    return;
   }
-  clear = setTimeout(() => { box.hidden = true; }, 6500);
+  paint(fontSize, bilingual);
 });

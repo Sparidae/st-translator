@@ -3,10 +3,11 @@
 <meta charset="UTF-8">
 <title>听译字幕</title>
 <style>
-  body { height: 100vh; display: flex; align-items: flex-end; justify-content: center; margin: 0; }
-  section { border-radius: 14px; padding: 8px 20px 10px; color: #fff; background: #0c171bd9;
-    font: 600 29px/1.38 "Segoe UI","Microsoft YaHei UI",sans-serif; text-align: center; overflow-wrap: anywhere; }
+  body { height: 100vh; display: flex; align-items: flex-end; margin: 0; }
+  section { width: 100%; box-sizing: border-box; border-radius: 14px; padding: 8px 20px 10px; color: #fff; background: #0c171bd9;
+    font: 600 29px/1.38 "Segoe UI","Microsoft YaHei UI",sans-serif; overflow-wrap: anywhere; }
   small { display: block; font-size: .76em; font-weight: 400; color: #dbeae9; }
+  small:not(:empty) + div { min-height: 1.38em; }
   [hidden] { display: none; }
 </style>
 <section hidden><small></small><div></div></section>
