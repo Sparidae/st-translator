@@ -2,7 +2,7 @@
 
 中、英、日、韩本地实时字幕和文件翻译。适用于支持 AVX2 的 Windows x64 电脑。语音、文本和媒体均在本机处理，模型准备好后可断网使用。
 
-[下载 Windows x64 安装包](https://github.com/Sparidae/st-asmr-translator/releases/latest/download/ST-Translator-x64-setup.exe) · [发布说明和 SHA-256](https://github.com/Sparidae/st-asmr-translator/releases/latest)
+[下载 Windows x64 安装包](https://github.com/Sparidae/st-translator/releases/latest/download/ST-Translator-x64-setup.exe) · [发布说明和 SHA-256](https://github.com/Sparidae/st-translator/releases/latest)
 
 安装正式版后，在「设置」或右键托盘选择「检查更新」。托盘会独立显示检查结果，无需先打开主窗口。确认后下载、验证签名并安装。升级保留已下载的模型、设置和历史。早期本地版 0.1.0 和 0.1.1 用户需退出托盘后手动安装一次正式版。
 
