@@ -31,6 +31,7 @@ jobs:
           pwsh -File scripts/prepare-ffmpeg.ps1 -ReleaseSources
           pwsh -File scripts/prepare-mt.ps1
           pwsh -File scripts/prepare-sense.ps1
+          pwsh -File scripts/prepare-whisper.ps1
       - name: Build and sign installer
         shell: pwsh
         env:

@@ -59,10 +59,16 @@ function navigate(next) {
   if (transcripts[page]) transcripts[page].scrollTop = transcripts[page].scrollHeight;
 }
 
-function missingModels() {
-  const { source, target, asr, liveAsr, mt } = app.settings;
-  const recognizer = page === 'live' ? liveAsr : asr;
-  return app.models.filter(m => !m.ready && (m.id === recognizer || (m.id === mt && source !== target)));
+function recognition() {
+  const { source, target, asr, liveAsr } = app.settings;
+  const id = page === 'live' ? liveAsr : asr;
+  const locked = guides[id].japanese;
+  const language = locked ? 'ja' : source;
+  return { id, locked, language, transcribe: language === target };
+}
+
+function missingModels({ id, transcribe } = recognition()) {
+  return app.models.filter(m => !m.ready && (m.id === id || (m.id === app.settings.mt && !transcribe)));
 }
 
 function render() {
@@ -77,7 +83,6 @@ function render() {
   }
   if (!app) return;
   const busy = app.mode !== 'idle';
-  const { settings } = app;
   $('#models').disabled = busy || savingModel;
   $('#liveAsr').disabled = busy || savingModel;
   for (const mode of ['file', 'live']) {
@@ -87,19 +92,24 @@ function render() {
 
   const active = page === app.mode;
   const other = busy && !active;
-  const missing = missingModels();
+  const current = recognition();
+  const missing = missingModels(current);
   const result = status[page];
   const preview = active || transcripts[page].childElementCount > 0;
   $('#drop').disabled = busy;
   $('#drop').classList.toggle('compact', preview);
   $('#live').checked = app.mode === 'live';
   $('#live').disabled = other || (!busy && missing.length > 0);
-  $('#live-label').textContent = app.mode === 'live' ? '正在翻译' : '实时翻译';
+  const operation = current.transcribe ? '转写' : '翻译';
+  $('#live-label').textContent = (app.mode === 'live' ? '正在' : '实时') + operation;
+  $('#live').setAttribute('aria-label', '实时' + operation);
   $('#lines').hidden = !file || !preview;
   $('#live-lines').hidden = file;
   $('#languages').hidden = file && active;
   $('#options').hidden = !file || active;
-  for (const field of document.querySelectorAll('#languages select, #options input, #bilingual')) {
+  $('#source').value = current.language;
+  $('#source').disabled = busy || current.locked;
+  for (const field of document.querySelectorAll('#target, #options input, #bilingual')) {
     field.disabled = busy;
   }
   if (!file && !$('#live-lines p')) {
@@ -113,7 +123,7 @@ function render() {
   action.disabled = !busy && !missing.length && file && !path;
   action.classList.toggle('danger', active);
   action.textContent = other ? '查看任务' : active ? '停止翻译' : missing.length ? '管理模型' :
-    settings.source === settings.target ? '开始转写' : '开始翻译';
+    '开始' + operation;
   const message = other ? pages[app.mode] + '进行中' :
     !busy && missing.length ? '还需下载 ' + missing.length + ' 个模型' : result.message || '';
   $('#message').textContent = $('#message').title = message;
@@ -234,16 +244,22 @@ async function downloadModel(id) {
 
 // CPU timings use 4 recognition threads. Each mode measures only the named stage.
 const guides = {
-  sense:  { live: '36 ms', use: '实时首选 · 低延迟' },
-  tiny:   { live: '140 ms', file: '1.1 秒', use: '占用最低', fileUse: '速度优先' },
-  base:   { live: '230 ms', file: '2.3 秒', use: '日常对话', fileUse: '快速初稿' },
-  small:  { live: '0.88 秒', file: '9.4 秒', use: '速度与精度均衡', fileUse: '均衡首选' },
-  medium: { live: '3 秒', file: '26 秒', use: '复杂对白' },
-  turbo:  { live: '4.8 秒', file: '38 秒', use: '兼顾精度和内存' },
-  large:  { live: '5.6 秒', file: '46 秒', use: '精度优先' },
+  sense:  { live: '34 ms', file: '0.68 秒', liveGpu: '198 ms', fileGpu: '3.67 秒', use: '实时首选 · 低延迟', fileUse: '多语速记', gpuUse: '推荐用 CPU', directML: true },
+  reazon: { live: '85 ms', file: '1.42 秒', liveGpu: '234 ms', fileGpu: '3.62 秒', use: '仅日语 · 实时', gpuUse: '仅日语 · CPU 更快', japanese: true, directML: true },
+  kotoba: { live: '5.66 秒', file: '31 秒', liveGpu: '66 ms', fileGpu: '0.60 秒', use: '仅日语 · 建议 GPU', gpuUse: '仅日语 · GPU 推荐', japanese: true },
+  tiny:   { live: '81 ms', file: '1.98 秒', liveGpu: '27 ms', fileGpu: '1.20 秒', use: '占用最低', fileUse: '轻量初稿' },
+  base:   { live: '145 ms', file: '2.23 秒', liveGpu: '28 ms', fileGpu: '0.67 秒', use: '日常对话', fileUse: '快速初稿' },
+  small:  { live: '472 ms', file: '7.28 秒', liveGpu: '51 ms', fileGpu: '0.94 秒', use: '速度与精度均衡', fileUse: '均衡首选' },
+  medium: { live: '1.64 秒', file: '18.6 秒', liveGpu: '100 ms', fileGpu: '1.53 秒', use: '复杂对白' },
+  turbo:  { live: '2.05 秒', file: '38.8 秒', liveGpu: '80 ms', fileGpu: '1.10 秒', use: '兼顾精度和内存' },
+  large:  { live: '2.48 秒', file: '35.8 秒', liveGpu: '157 ms', fileGpu: '2.27 秒', use: '精度优先' },
   zhiyi:  { cpu: '100 ms', vulkan: '14 ms', use: '速度首选 · 短句' },
   hy:     { cpu: '310 ms', vulkan: '28 ms', use: '质量首选 · 上下文' },
 };
+
+function gpuBackend(id) {
+  return guides[id].directML ? 'DirectML' : 'Vulkan';
+}
 
 function modelOption(model, key, settings, compact = false) {
   const label = element('label');
@@ -256,35 +272,43 @@ function modelOption(model, key, settings, compact = false) {
   const name = model.name.split(' · ')[0];
   label.append(radio, element('strong', compact ? name.replace('Whisper ', '') : name));
   label.title = model.name;
+  if (compact && guides[model.id].japanese) label.append(element('span', '仅日语', 'backend'));
   return label;
 }
 
 function renderModels(state = app) {
   const { models, settings } = state;
-  const { device } = settings;
-  for (const radio of document.querySelectorAll('[name=device]')) radio.checked = radio.value === device;
+  const { device, liveAsrDevice, asrDevice } = settings;
+  for (const radio of document.querySelectorAll('#models .segments input')) {
+    radio.checked = radio.value === settings[radio.name];
+  }
+  $('#live-device').textContent = liveAsrDevice === 'gpu' ? 'GPU · ' + gpuBackend(settings.liveAsr) : 'CPU';
   const live = models.filter(m => m.kind !== 'mt');
   $('#liveAsr > div').replaceChildren(...live.map(m => modelOption(m, 'liveAsr', settings, true)));
 
   for (const key of ['liveAsr', 'asr', 'mt']) {
     const choices = key === 'liveAsr' ? live : models.filter(m => m.kind === key);
+    const gpu = key === 'mt' ? device === 'vulkan' : settings[key + 'Device'] === 'gpu';
     const group = $('#model-' + key);
     group.replaceChildren();
     for (const model of choices) {
       const guide = guides[model.id];
       const row = element('div', '', 'model-row');
       const label = modelOption(model, key, settings);
-      const gpu = key === 'mt' && device === 'vulkan';
+      if (gpu && key !== 'mt') {
+        label.querySelector('strong').append(element('span', gpuBackend(model.id), 'backend'));
+      }
       const usage = gpu ? '显存' + model.vram : '内存' + model.ram;
       const detail = element('small');
-      const advice = key === 'asr' && guide.fileUse || guide.use;
-      const pick = advice.includes('首选') || advice.includes('优先');
+      const advice = gpu && guide.gpuUse || key === 'asr' && guide.fileUse || guide.use;
+      const pick = guide.japanese || advice.includes('首选') || advice.includes('优先');
       detail.append(element('span', advice, pick ? 'rating' : ''), ' · ' + usage);
       label.append(detail);
-      label.title += ' · ' + (gpu ? 'Vulkan' : 'CPU 最多 ' + model.threads + ' 线程') + ' · ' + usage;
-      const time = key === 'mt' ? guide[device] : key === 'asr' ? guide.file : guide.live;
+      label.title += ' · ' + (gpu ? gpuBackend(model.id) : 'CPU 最多 ' + model.threads + ' 线程') + ' · ' + usage;
+      const stage = key === 'asr' ? 'file' : 'live';
+      const time = key === 'mt' ? guide[device] : guide[stage + (gpu ? 'Gpu' : '')];
       const metric = element('div', '', 'metric');
-      metric.title = key === 'asr' ? '25.7 秒日语样例按每分钟折算，仅含识别' :
+      metric.title = key === 'asr' ? '60 秒日语录音的处理时间，不含模型加载和文本翻译' :
         key === 'mt' ? '模型预热后，日语短句译为中文的中位耗时' : '收到 2–4 秒日语片段后的识别中位耗时，不含翻译';
       metric.append(element('span', '约 ' + time));
       if (model.ready) {
@@ -307,10 +331,11 @@ function renderModels(state = app) {
       group.append(row);
     }
   }
-  const threads = models[0].threads;
+  const threads = Math.max(...models.map(m => m.threads));
+  const usingGpu = device === 'vulkan' || liveAsrDevice === 'gpu' || asrDevice === 'gpu';
   $('#timing-note').textContent = 'CPU 最多 ' + threads + ' 线程 / 模型。' +
-    '参考 9800X3D' + (device === 'vulkan' ? ' 和 RTX 5070 Ti' : '') +
-    ' 日语样例，按阶段估算，不含加载和等待停顿。SenseVoice 可边听边出字，Whisper 需等停顿。';
+    '参考 9800X3D' + (usingGpu ? ' 和 RTX 5070 Ti' : '') +
+    ' 日语样例，按阶段估算，不含加载和等待停顿。SenseVoice 和 Reazon 支持滚动听写，Whisper 和 Kotoba 在 GPU 下支持预览。';
 }
 
 async function refresh() {
@@ -461,7 +486,9 @@ async function init() {
     }
   }
   $('#glossary').addEventListener('toggle', initGlossary, { once: true });
-  $('#device').onchange = e => selectModel('device', e.target.value);
+  for (const radio of document.querySelectorAll('#models .segments input')) {
+    radio.onchange = () => selectModel(radio.name, radio.value);
+  }
   for (const id of ['source', 'target']) $('#' + id).onchange = e => save(id, e.target.value);
   for (const id of ['bilingual', 'saveHistory']) $('#' + id).onchange = e => save(id, e.target.checked);
   $('#useProxy').onchange = async e => {

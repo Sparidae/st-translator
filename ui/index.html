@@ -55,7 +55,7 @@
         <svg><use href="#speaker"/></svg><strong>系统播放声音</strong>
         <label class="switch"><span id="live-label">实时翻译</span><input id="live" type="checkbox" role="switch" aria-label="实时翻译"></label>
       </div>
-      <fieldset id="liveAsr" hidden><legend>实时识别</legend><div></div></fieldset>
+      <fieldset id="liveAsr" hidden><legend>实时识别 <span id="live-device"></span></legend><div></div></fieldset>
       <div id="languages" class="pair">
         <label>源语言<span class="select"><select id="source"><option value="auto">自动检测</option></select><svg><use href="#down"/></svg></span></label>
         <svg class="direction"><use href="#arrow"/></svg>
@@ -96,11 +96,25 @@
         <fieldset id="models">
           <div class="recognizers">
             <section aria-labelledby="live-heading">
-              <h3 id="live-heading">实时识别 <small>每短句</small></h3>
+              <div class="row">
+                <h3 id="live-heading">实时识别</h3>
+                <div class="segments" id="liveAsrDevice" role="group" aria-label="实时识别设备">
+                  <label><input type="radio" name="liveAsrDevice" value="cpu"><span>CPU</span></label>
+                  <label><input type="radio" name="liveAsrDevice" value="gpu"><span>GPU</span></label>
+                </div>
+                <small>每短句</small>
+              </div>
               <div id="model-liveAsr"></div>
             </section>
             <section aria-labelledby="file-heading">
-              <h3 id="file-heading">文件识别 <small>每分钟音频</small></h3>
+              <div class="row">
+                <h3 id="file-heading">文件识别</h3>
+                <div class="segments" id="asrDevice" role="group" aria-label="文件识别设备">
+                  <label><input type="radio" name="asrDevice" value="cpu"><span>CPU</span></label>
+                  <label><input type="radio" name="asrDevice" value="gpu"><span>GPU</span></label>
+                </div>
+                <small>每分钟音频</small>
+              </div>
               <div id="model-asr"></div>
             </section>
           </div>

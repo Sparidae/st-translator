@@ -36,6 +36,30 @@ Tauri 更新签名用于验证应用内下载的安装包。Windows 首次安装
 
 ## 本地版本记录
 
+### 0.1.8
+
+- 增加两个只识别日语的本地模型。ReazonSpeech K2 v2 支持滚动字幕，Kotoba-Whisper v2.0 支持本地日语听写。选择专用模型时只锁定当前用途的源语言。
+- 实时识别、文件识别、文本翻译的设备可独立选择。Whisper 和 Kotoba 的 GPU 路径使用 Vulkan，并在实时模式中滚动预览。SenseVoice 与 ReazonSpeech 使用 DirectML，也可给音视频文件生成字幕。
+- 不强制更改现有设备设置。CPU 模式不需要安装 CUDA 或 Vulkan SDK。选择 GPU 时需对应的驱动，首次使用和模型加载时间另计。
+
+#### 日语听写对照
+
+在 Ryzen 7 9800X3D 和 RTX 5070 Ti 上，使用同一组 [日语短句](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/main/test_wavs)和 [Kotoba 官方示例](https://huggingface.co/kotoba-tech/kotoba-whisper-v1.0-ggml/blob/main/sample_ja_speech.wav)前 60 秒，将源语言及目标语言指定为日语。短句列为收到三个约 2–4 秒片段后识别完成的中位耗时。文件列从模型初始化完成开始计时，包含解码和转写，不含翻译。CPU 识别线程上限为 4。
+
+| 模型 | 短句 CPU | 短句 GPU | 60 秒音频 CPU | 60 秒音频 GPU |
+| --- | ---: | ---: | ---: | ---: |
+| SenseVoiceSmall INT8 | 34 ms | 198 ms | 0.68 s | 3.67 s |
+| ReazonSpeech K2 v2 | 85 ms | 234 ms | 1.42 s | 3.62 s |
+| Kotoba Whisper V2 | 5658 ms | 66 ms | 30.93 s | 0.60 s |
+| Whisper Tiny | 81 ms | 27 ms | 1.98 s | 1.20 s |
+| Whisper Base | 145 ms | 28 ms | 2.23 s | 0.67 s |
+| Whisper Small | 472 ms | 51 ms | 7.28 s | 0.94 s |
+| Whisper Medium | 1637 ms | 100 ms | 18.63 s | 1.53 s |
+| Whisper Large V3 Turbo | 2048 ms | 80 ms | 38.82 s | 1.10 s |
+| Whisper Large V3 | 2480 ms | 157 ms | 35.84 s | 2.27 s |
+
+这组短样例用于对比同一台机器的处理速度，不代表准确率或端到端延迟。首次调用 Vulkan 可能额外花费数秒。CPU 更适合这组短句下的 SenseVoice 和 ReazonSpeech，GPU 更适合 Whisper 和 Kotoba。日语专名和同音词仍可能误识别，部分模型在短句上有重复现象。
+
 ### 0.1.7
 
 - 右键托盘点击「检查更新」直接连接 GitHub Releases。托盘用独立的 Windows 对话框显示结果和安装确认，主界面和本地翻译数据都不用先加载成功。翻译时可检查，安装前须先结束任务。

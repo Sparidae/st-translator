@@ -8,6 +8,7 @@ mod models;
 mod sense;
 mod translate;
 mod update;
+mod whisper_gpu;
 
 use data::{Library, Record, Settings};
 use serde_json::json;
@@ -178,6 +179,10 @@ fn start(app: AppHandle, input: Option<PathBuf>) -> Result<(), String> {
     let mut settings = desktop.data().lock().unwrap().settings.clone();
     if input.is_none() {
         settings.asr = settings.live_asr.clone();
+        settings.asr_device = settings.live_asr_device.clone();
+    }
+    if matches!(settings.asr.as_str(), "kotoba" | "reazon") {
+        settings.source = "ja".into();
     }
     models::path(&desktop.models, &settings.asr)?;
     if settings.target != settings.source {

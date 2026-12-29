@@ -101,6 +101,12 @@ pub fn export(input: &Path, settings: &Settings, lines: &[Line]) -> Result<PathB
     Ok(path)
 }
 
+enum Recognizer {
+    Whisper(whisper_rs::WhisperState),
+    Vulkan(crate::whisper_gpu::WhisperGpu),
+    Onnx(crate::sense::Sense),
+}
+
 pub fn run(
     runtime: &Path,
     weights: &Path,
@@ -123,70 +129,139 @@ pub fn run(
             settings.terms(&settings.target)?,
         )?)
     };
-    if live && settings.asr == "sense" {
-        let asr =
-            crate::sense::Sense::new(runtime, &models::path(weights, "sense")?, &settings.source)?;
-        progress(None);
-        return stream(asr, translator, settings, stop, &on_line);
-    }
+    let model = models::path(weights, &settings.asr)?;
+    let gpu = settings.asr_device == "gpu";
+    let mut recognizer = match settings.asr.as_str() {
+        "sense" | "reazon" => {
+            let mut asr = crate::sense::Sense::new(
+                runtime,
+                &model,
+                &settings.source,
+                gpu,
+                settings.asr == "reazon",
+            )?;
+            if live {
+                progress(None);
+                return stream(
+                    |audio| asr.transcribe(audio),
+                    translator,
+                    settings,
+                    stop,
+                    &on_line,
+                );
+            }
+            Recognizer::Onnx(asr)
+        }
+        _ if gpu => {
+            let mut asr =
+                crate::whisper_gpu::WhisperGpu::new(runtime, &model, &settings.source, live)?;
+            if live {
+                progress(None);
+                return stream(
+                    |audio| {
+                        let parts = asr.transcribe(audio)?;
+                        let lang = parts.first().map(|p| p.2.clone()).unwrap_or_default();
+                        Ok((
+                            lang,
+                            parts.into_iter().map(|p| p.3).collect::<Vec<_>>().join(" "),
+                        ))
+                    },
+                    translator,
+                    settings,
+                    stop,
+                    &on_line,
+                );
+            }
+            Recognizer::Vulkan(asr)
+        }
+        _ => {
+            let mut params = WhisperContextParameters::default();
+            params.use_gpu(false);
+            let ctx = WhisperContext::new_with_params(&model, params)
+                .map_err(|e| format!("语音模型加载失败：{e}"))?;
+            Recognizer::Whisper(ctx.create_state().map_err(|e| e.to_string())?)
+        }
+    };
     let mut lines = Vec::new();
     let mut id = 0;
-    let mut params = WhisperContextParameters::default();
-    params.use_gpu(false);
-    let ctx = WhisperContext::new_with_params(models::path(weights, &settings.asr)?, params)
-        .map_err(|e| format!("语音模型加载失败：{e}"))?;
-    let mut state = ctx.create_state().map_err(|e| e.to_string())?;
-    let threads = models::cpu_threads();
     let mut language = Language::default();
     let mut process = |offset: u64, mut audio: Vec<f32>| -> Result<(), String> {
         let duration = audio.len() as u64 / 16;
         if duration < 100 || !audio.iter().any(|x| x.abs() >= 0.001) {
             return Ok(());
         }
-        // whisper.cpp expects at least one second of audio. Keep the unpadded end time.
-        if audio.len() < 16000 {
-            audio.resize(16000, 0.);
-        }
-        let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        p.set_language(Some(&settings.source));
-        // 20 ms per encoder position. Pad short phrases by two seconds instead of encoding 30 s.
-        p.set_audio_ctx((duration.div_ceil(20) + 100).clamp(320, 1500) as i32);
-        p.set_n_threads(threads as i32);
-        p.set_no_context(true);
-        p.set_print_progress(false);
-        p.set_print_realtime(false);
-        p.set_print_timestamps(false);
-        p.set_print_special(false);
-        p.set_suppress_nst(true);
-        if live {
-            p.set_single_segment(true);
-            p.set_temperature_inc(0.0);
-        }
-        state
-            .full(p, &audio)
-            .map_err(|e| format!("语音识别失败：{e}"))?;
-        let source = if settings.source == "auto" {
-            whisper_rs::get_lang_str(state.full_lang_id_from_state()).unwrap_or("auto")
-        } else {
-            &settings.source
+        let segments = match &mut recognizer {
+            Recognizer::Onnx(asr) => {
+                let mut segments = Vec::new();
+                for range in capture::utterances(&audio) {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let (lang, text) = asr.transcribe(&audio[range.clone()])?;
+                    segments.push((range.start as u64 / 16, range.end as u64 / 16, lang, text));
+                }
+                segments
+            }
+            Recognizer::Vulkan(asr) => asr.transcribe(&audio)?,
+            Recognizer::Whisper(state) => {
+                if audio.len() < 16000 {
+                    audio.resize(16000, 0.);
+                }
+                let threads = models::cpu_threads();
+                let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+                p.set_language(Some(&settings.source));
+                // Kotoba's distilled decoder repeats short phrases with the smaller context.
+                let minimum = if settings.asr == "kotoba" { 768 } else { 320 };
+                p.set_audio_ctx((duration.div_ceil(20) + 100).clamp(minimum, 1500) as i32);
+                p.set_n_threads(threads as i32);
+                p.set_no_context(true);
+                p.set_print_progress(false);
+                p.set_print_realtime(false);
+                p.set_print_timestamps(false);
+                p.set_print_special(false);
+                p.set_suppress_nst(true);
+                if live {
+                    p.set_single_segment(true);
+                    p.set_temperature_inc(0.0);
+                }
+                state
+                    .full(p, &audio)
+                    .map_err(|e| format!("语音识别失败：{e}"))?;
+                let lang =
+                    whisper_rs::get_lang_str(state.full_lang_id_from_state()).unwrap_or("auto");
+                let mut segments = Vec::new();
+                for segment in state.as_iter() {
+                    if segment.no_speech_probability() > 0.8 {
+                        continue;
+                    }
+                    let text = segment
+                        .to_str_lossy()
+                        .map_err(|e| e.to_string())?
+                        .trim()
+                        .to_owned();
+                    segments.push((
+                        segment.start_timestamp().max(0) as u64 * 10,
+                        segment.end_timestamp().max(0) as u64 * 10,
+                        lang.to_owned(),
+                        text,
+                    ));
+                }
+                segments
+            }
         };
-        for segment in state.as_iter() {
+        for (start, end, lang, original) in segments {
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            let start = segment.start_timestamp().max(0) as u64 * 10;
-            let end = (segment.end_timestamp().max(0) as u64 * 10).min(duration);
-            let original = segment
-                .to_str_lossy()
-                .map_err(|e| e.to_string())?
-                .trim()
-                .to_owned();
-            if original.is_empty()
-                || segment.no_speech_probability() > 0.8
-                || (!live && end <= start)
-            {
+            let end = end.min(duration);
+            if original.is_empty() || (!live && end <= start) {
                 continue;
             }
+            let source = if settings.source == "auto" {
+                lang.as_str()
+            } else {
+                &settings.source
+            };
             id += 1;
             let mut line = Line {
                 id,
@@ -314,7 +389,7 @@ impl Language {
 // Recognition keeps updating the current sentence while the translator is decoding.
 // A new draft supersedes the pending draft. Completed sentences take priority.
 fn stream(
-    mut asr: crate::sense::Sense,
+    mut transcribe: impl FnMut(&[f32]) -> Result<(String, String), String>,
     mut translator: Option<Translator>,
     settings: &Settings,
     stop: &AtomicBool,
@@ -372,13 +447,22 @@ fn stream(
         let mut previous = String::new();
         let mut language = Language::default();
         let mut last_translation_ms = 0;
+        let mut last_whisper_ms = 0;
         let captured = capture::run(stop, true, |audio, preview| {
+            let ms = audio.len() as u64 / 16;
+            // Whisper needs more speech than the short ONNX previews. Skip stale
+            // partial windows, always pass the entire final phrase.
+            if !matches!(settings.asr.as_str(), "sense" | "reazon") {
+                if preview && ms < last_whisper_ms + 850 {
+                    return Ok(());
+                }
+                last_whisper_ms = if preview { ms } else { 0 };
+            }
             let (mut source, mut original) = if audio.is_empty() {
                 (String::new(), String::new())
             } else {
-                asr.transcribe(&audio)?
+                transcribe(&audio)?
             };
-            let ms = audio.len() as u64 / 16;
             if audio.is_empty() {
                 language = Language::default();
             } else if settings.source != "auto" {
@@ -409,10 +493,16 @@ fn stream(
                 preview: true,
             };
             if !line.original.is_empty() && previous != line.original {
+                if line.source == settings.target {
+                    line.translation.clone_from(&line.original);
+                }
                 on_line(&line);
             }
             if preview {
                 previous.clone_from(&line.original);
+                if line.source == settings.target {
+                    return Ok(());
+                }
                 // Render every source revision. Coalesce expensive translation restarts.
                 if ms < 520 || (last_translation_ms != 0 && ms < last_translation_ms + 850) {
                     return Ok(());

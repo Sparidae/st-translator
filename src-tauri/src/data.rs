@@ -13,6 +13,8 @@ pub struct Settings {
     pub target: String,
     pub asr: String,
     pub live_asr: String,
+    pub asr_device: String,
+    pub live_asr_device: String,
     pub mt: String,
     pub device: String,
     pub glossary: std::collections::BTreeMap<String, String>,
@@ -28,8 +30,10 @@ impl Settings {
         let langs = ["zh", "ja", "ko", "en"];
         if !(self.source == "auto" || langs.contains(&self.source.as_str()))
             || !langs.contains(&self.target.as_str())
-            || !models::supports_asr(&self.asr, false)
-            || !models::supports_asr(&self.live_asr, true)
+            || !models::supports_asr(&self.asr)
+            || !models::supports_asr(&self.live_asr)
+            || !matches!(self.asr_device.as_str(), "cpu" | "gpu")
+            || !matches!(self.live_asr_device.as_str(), "cpu" | "gpu")
             || !matches!(self.mt.as_str(), "hy" | "zhiyi")
             || !matches!(self.device.as_str(), "cpu" | "vulkan")
             || !matches!(self.format.as_str(), "srt" | "lrc")
@@ -81,6 +85,8 @@ impl Default for Settings {
             target: "zh".into(),
             asr: "base".into(),
             live_asr: "sense".into(),
+            asr_device: "cpu".into(),
+            live_asr_device: "cpu".into(),
             mt: "hy".into(),
             device: "cpu".into(),
             glossary: Default::default(),

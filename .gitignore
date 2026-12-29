@@ -4,6 +4,7 @@
 /src-tauri/gen/
 /src-tauri/runtime/mt/
 /src-tauri/runtime/sense/
+/src-tauri/runtime/whisper/
 /src-tauri/runtime/ffmpeg/
 /dist/
 *.key

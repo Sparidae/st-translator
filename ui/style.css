@@ -158,8 +158,13 @@ details button { margin-bottom: 14px }
 .translators { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px }
 .translators > .row { justify-content: space-between; margin-bottom: 6px }
 #models .translators h3 { margin-block: 0 }
-#device { width: 188px; height: 33px; margin: 0 }
-#device span { padding: 4px 2px; font-size: 12px }
+#models .segments { height: 33px; margin: 0 }
+#models .segments span { padding: 4px 2px; font-size: 12px }
+#models .recognizers h3 { margin: 0; padding: 0 }
+.recognizers .row { margin-bottom: 6px; padding: 0 7px; gap: 9px }
+.recognizers .row small { margin-left: auto }
+.recognizers .segments { width: 104px }
+#device { width: 188px }
 .model-row { display: grid; cursor: pointer; grid-template-columns: minmax(0,1fr) auto; gap: 6px; align-items: center; border-radius: 7px; padding: 0 7px; min-height: 46px }
 .model-row:has(:checked) { background: var(--wash) }
 .model-row:not(:has(:checked)):has(:enabled):hover { background: #eff4f1 }
@@ -185,7 +190,9 @@ main:has(#settings:not([hidden])) header { margin-bottom: 8px }
 #liveAsr strong { font-weight: 500 }
 .model-row label { min-width: 0; align-self: stretch }
 .metric > span { white-space: nowrap }
-#device input { inset: 0 }
+#models .segments input { inset: 0 }
+#live-device, .backend { margin-left: 6px; color: var(--muted); font-size: 11.5px; font-weight: 400; white-space: nowrap }
+#liveAsr .backend { color: var(--accent) }
 #error #retry { color:inherit; padding-inline: 8px; font-weight:600 }
 @media(max-width: 949px) {
   .recognizers, #model-mt { gap: 14px }

@@ -20,15 +20,76 @@ struct Weight {
     sha256: &'static str,
 }
 
+type ModelFile = (&'static str, u64, &'static str);
+
+const REAZON_PARTS: &[ModelFile] = &[
+    (
+        "decoder-epoch-99-avg-1.onnx",
+        11767836,
+        "58b18211ae06265466bfa17172dab574df94f76c8bcb61a3640c28ba860e4124",
+    ),
+    (
+        "joiner-epoch-99-avg-1.onnx",
+        10720115,
+        "d38a81d1191c9ed6de6a1719503692e07e3e973e2364adde0abae5eaaded1174",
+    ),
+    (
+        "tokens.txt",
+        45754,
+        "2c3ac659818a48a0c04010e0593bbc4d7c8a24a054340b01131499c05fd52def",
+    ),
+];
+
+impl Weight {
+    fn parts(&self) -> impl Iterator<Item = ModelFile> {
+        let extra = if self.id == "reazon" {
+            REAZON_PARTS
+        } else {
+            &[]
+        };
+        std::iter::once((self.file, self.bytes, self.sha256)).chain(extra.iter().copied())
+    }
+
+    fn size(&self) -> u64 {
+        self.parts().map(|(_, bytes, _)| bytes).sum()
+    }
+
+    fn directory(&self, root: &Path) -> PathBuf {
+        if self.id == "reazon" {
+            root.join("reazon")
+        } else {
+            root.to_owned()
+        }
+    }
+}
+
 const WEIGHTS: &[Weight] = &[
     Weight {
         id: "sense",
         name: "SenseVoiceSmall INT8",
-        kind: "live",
+        kind: "asr",
         repo: "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07",
         file: "model.int8.onnx",
         bytes: 239_233_841,
         sha256: "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+    },
+    Weight {
+        id: "reazon",
+        name: "ReazonSpeech K2 V2",
+        kind: "asr",
+        repo: "reazon-research/reazonspeech-k2-v2/resolve/291488c8151be24d7da4bf7af26e533fad96e407",
+        file: "encoder-epoch-99-avg-1.onnx",
+        bytes: 592347848,
+        sha256: "ecdb0b771e16104aaf8e579cb3c1e32fbd589eb641c5946d82b615bd366c5f96",
+    },
+    Weight {
+        id: "kotoba",
+        name: "Kotoba Whisper V2 · Q5",
+        kind: "asr",
+        repo: "kotoba-tech/kotoba-whisper-v2.0-ggml/resolve/e3a0cf6a62b95911703cfb97d819292e058f12c3",
+        file: "ggml-kotoba-whisper-v2.0-q5_0.bin",
+        bytes: 537819875,
+        sha256: "4a3b92192b5d3578ff854a5876213e2e27af0c2d357492c2d14271e82c303658",
     },
     Weight {
         id: "tiny",
@@ -125,18 +186,18 @@ fn weight(id: &str) -> Result<&'static Weight, String> {
 
 pub fn path(dir: &Path, id: &str) -> Result<PathBuf, String> {
     let w = weight(id)?;
-    let file = dir.join(w.file);
-    if fs::metadata(&file).is_ok_and(|m| m.len() == w.bytes) {
-        Ok(file)
+    let dir = w.directory(dir);
+    if w.parts()
+        .all(|(file, bytes, _)| fs::metadata(dir.join(file)).is_ok_and(|m| m.len() == bytes))
+    {
+        Ok(dir.join(w.file))
     } else {
         Err(format!("请先在设置中下载 {}", w.name))
     }
 }
 
-pub fn supports_asr(id: &str, live: bool) -> bool {
-    WEIGHTS
-        .iter()
-        .any(|w| w.id == id && (w.kind == "asr" || (live && w.kind == "live")))
+pub fn supports_asr(id: &str) -> bool {
+    WEIGHTS.iter().any(|w| w.id == id && w.kind == "asr")
 }
 
 pub fn cpu_threads() -> usize {
@@ -150,15 +211,17 @@ pub fn list(dir: &Path) -> Vec<Model> {
             id: w.id,
             name: w.name,
             kind: w.kind,
-            size: if w.bytes >= 1_000_000_000 {
-                format!("{:.2} GB", w.bytes as f64 / 1e9)
+            size: if w.size() >= 1_000_000_000 {
+                format!("{:.2} GB", w.size() as f64 / 1e9)
             } else {
-                format!("{:.0} MB", w.bytes as f64 / 1e6)
+                format!("{:.0} MB", w.size() as f64 / 1e6)
             },
             ready: path(dir, w.id).is_ok(),
             threads: cpu_threads(),
             ram: match w.id {
                 "sense" => "约 340 MB",
+                "kotoba" => "约 2 GB",
+                "reazon" => "约 1.4 GB",
                 "tiny" => "约 300 MB",
                 "base" => "约 350 MB",
                 "medium" | "turbo" => "约 2 GB",
@@ -170,7 +233,12 @@ pub fn list(dir: &Path) -> Vec<Model> {
             vram: match w.id {
                 "hy" => "约 1.5 GB",
                 "zhiyi" => "约 740 MB",
-                _ => "",
+                "sense" => "约 600 MB",
+                "reazon" => "约 1 GB",
+                "tiny" | "base" => "约 500 MB",
+                "small" | "kotoba" => "约 1 GB",
+                "medium" | "turbo" => "约 1.5 GB",
+                _ => "约 2.5 GB",
             },
         })
         .collect()
@@ -231,40 +299,44 @@ fn client(use_proxy: bool) -> Result<reqwest::Client, String> {
     builder.build().map_err(|_| "无法初始化下载连接".to_owned())
 }
 
-fn url(w: &Weight) -> String {
-    format!("https://huggingface.co/{}/{}", w.repo, w.file)
+fn url(w: &Weight, file: &str) -> String {
+    format!("https://huggingface.co/{}/{file}", w.repo)
 }
 
 pub async fn test_connection(use_proxy: bool) -> Result<String, String> {
     let client = client(use_proxy)?;
     let route = if use_proxy { "代理" } else { "直连" };
     for w in WEIGHTS {
-        let mut response = client
-            .get(url(w))
-            .header(reqwest::header::RANGE, "bytes=0-3")
-            .timeout(Duration::from_secs(12))
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|e| format!("{} {route}失败：{}", w.name, e.without_url()))?;
-        let expected = match w.kind {
-            "live" => b"\x08\x07\x12\x0d",
-            "mt" => b"GGUF",
-            _ => b"lmgg",
-        };
-        let mut head = Vec::<u8>::with_capacity(4);
-        while head.len() < 4 {
-            let Some(bytes) = response
-                .chunk()
+        for (file, _, _) in w.parts() {
+            let mut response = client
+                .get(url(w, file))
+                .header(reqwest::header::RANGE, "bytes=0-3")
+                .timeout(Duration::from_secs(12))
+                .send()
                 .await
-                .map_err(|_| format!("{} 读取超时", w.name))?
-            else {
-                break;
+                .and_then(reqwest::Response::error_for_status)
+                .map_err(|e| format!("{} {route}失败：{}", w.name, e.without_url()))?;
+            let mut head = Vec::<u8>::with_capacity(4);
+            while head.len() < 4 {
+                let Some(bytes) = response
+                    .chunk()
+                    .await
+                    .map_err(|_| format!("{} 读取超时", w.name))?
+                else {
+                    break;
+                };
+                head.extend(bytes.iter().take(4 - head.len()));
+            }
+            let valid = match w.id {
+                "reazon" if file == "tokens.txt" => head.len() == 4,
+                "reazon" => head == b"\x08\x07\x12\x07",
+                "sense" => head == b"\x08\x07\x12\x0d",
+                _ if w.kind == "mt" => head == b"GGUF",
+                _ => head == b"lmgg",
             };
-            head.extend(bytes.iter().take(4 - head.len()));
-        }
-        if head.as_slice() != expected {
-            return Err(format!("{} 未返回有效的模型数据", w.name));
+            if !valid {
+                return Err(format!("{} 未返回有效的模型数据", w.name));
+            }
         }
     }
     Ok(format!("{route}正常，所有模型均可访问"))
@@ -277,53 +349,61 @@ pub async fn download(
     use_proxy: bool,
 ) -> Result<(), String> {
     let w = weight(&id)?;
-    let mut response = client(use_proxy)?
-        .get(url(w))
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|e| {
-            format!(
-                "无法下载模型，请确认可访问 Hugging Face。{}",
-                e.without_url()
-            )
-        })?;
-    let temp = dir.join(format!("{}.part", w.file));
+    let dir = w.directory(&dir);
+    fs::create_dir_all(&dir).map_err(|e| format!("无法创建模型目录：{e}"))?;
+    let client = client(use_proxy)?;
+    let total = w.size();
     let notify = |progress| {
         let _ = app.emit("download-progress", Progress { id: w.id, progress });
     };
-    let result = async {
-        let disk_error = |e| format!("无法写入模型文件。{e}");
-        let mut file = BufWriter::new(File::create(&temp).map_err(disk_error)?);
-        let mut hash = Sha256::new();
-        let mut bytes = 0;
-        let mut progress = 0;
-        notify(0);
-        while let Some(data) = response.chunk().await.map_err(|_| "下载中断，请重试")? {
-            bytes += data.len() as u64;
-            if bytes > w.bytes {
-                return Err("模型文件大小异常，请重试".to_owned());
-            }
-            file.write_all(&data).map_err(disk_error)?;
-            hash.update(&data);
-            let next = bytes * 100 / w.bytes;
-            if next > progress && next < 100 {
-                progress = next;
-                notify(progress);
-            }
+    notify(0);
+    let mut done = 0;
+    let mut progress = 0;
+    for (file, size, checksum) in w.parts() {
+        let dest = dir.join(file);
+        if fs::metadata(&dest).is_ok_and(|m| m.len() == size) {
+            done += size;
+            continue;
         }
-        if bytes != w.bytes || format!("{:x}", hash.finalize()) != w.sha256 {
-            return Err("模型文件校验失败，请重新下载".to_owned());
+        let mut response = client
+            .get(url(w, file))
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|e| format!("无法下载 {file}：{}", e.without_url()))?;
+        let temp = dir.join(format!("{file}.part"));
+        let result: Result<(), String> = async {
+            let disk_error = |e| format!("无法写入模型文件。{e}");
+            let mut writer = BufWriter::new(File::create(&temp).map_err(disk_error)?);
+            let mut hash = Sha256::new();
+            let mut bytes = 0;
+            while let Some(data) = response.chunk().await.map_err(|_| "下载中断，请重试")? {
+                bytes += data.len() as u64;
+                if bytes > size {
+                    return Err(format!("{file} 大小异常，请重试"));
+                }
+                writer.write_all(&data).map_err(disk_error)?;
+                hash.update(&data);
+                let next = (done + bytes) * 100 / total;
+                if next > progress && next < 100 {
+                    progress = next;
+                    notify(progress);
+                }
+            }
+            if bytes != size || format!("{:x}", hash.finalize()) != checksum {
+                return Err(format!("{file} 校验失败，请重新下载"));
+            }
+            writer.flush().map_err(disk_error)?;
+            drop(writer);
+            fs::rename(&temp, &dest).map_err(disk_error)
         }
-        file.flush().map_err(disk_error)?;
-        drop(file);
-        fs::rename(&temp, dir.join(w.file)).map_err(disk_error)?;
-        notify(100);
-        Ok(())
+        .await;
+        if result.is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+        result?;
+        done += size;
     }
-    .await;
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
+    notify(100);
+    Ok(())
 }

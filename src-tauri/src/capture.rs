@@ -193,7 +193,9 @@ fn collect(
                 }
             }
         });
-        split(frames, previews, &mut submit);
+        split(frames, previews, &mut |samples, preview, _| {
+            submit(samples, preview)
+        });
         drop(stream);
         if previews && !stopped() {
             submit(Vec::new(), false);
@@ -206,17 +208,38 @@ fn collect(
     Ok(())
 }
 
+// Offline recognizers without segment timestamps use the same pause boundaries
+// as live capture. Flush the last phrase, but never extend its timestamp past EOF.
+pub fn utterances(audio: &[f32]) -> Vec<std::ops::Range<usize>> {
+    let mut ranges = Vec::new();
+    let frames = audio
+        .chunks(FRAME)
+        .map(|chunk| {
+            let mut frame = [0.0; FRAME];
+            frame[..chunk.len()].copy_from_slice(chunk);
+            Some(frame)
+        })
+        .chain(std::iter::repeat_n(Some([0.0; FRAME]), SILENCE_FRAMES));
+    split(frames, false, &mut |samples, _, end| {
+        let start = end - samples.len();
+        ranges.push(start..end.min(audio.len()));
+    });
+    ranges
+}
+
 fn split(
     frames: impl Iterator<Item = Option<[f32; FRAME]>>,
     previews: bool,
-    submit: &mut impl FnMut(Vec<f32>, bool),
+    submit: &mut impl FnMut(Vec<f32>, bool, usize),
 ) {
+    let mut offset = 0;
     let mut segment = Vec::new();
     let (mut active, mut quiet, mut silent) = (0usize, 0, 0);
     let mut last_sound = Instant::now();
     for packet in frames {
         match packet {
             Some(frame) => {
+                offset += FRAME;
                 let power = frame.iter().map(|x| x * x).sum::<f32>() / FRAME as f32;
                 segment.extend_from_slice(&frame);
                 if power >= 1e-6 {
@@ -247,7 +270,7 @@ fn split(
                         && ((quiet == 0 && active >= 10 && (active - 10).is_multiple_of(12))
                             || (quiet == 3 && active >= 9))
                     {
-                        submit(segment.clone(), true);
+                        submit(segment.clone(), true, offset);
                     }
                     continue;
                 }
@@ -262,7 +285,7 @@ fn split(
             }
         }
         if active >= 5 {
-            submit(std::mem::take(&mut segment), false);
+            submit(std::mem::take(&mut segment), false, offset);
         } else {
             segment.clear();
         }
