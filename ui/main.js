@@ -8,6 +8,7 @@ const transcripts = { file: $('#lines'), live: $('#live-lines') };
 const status = { file: {}, live: {} };
 const downloads = new Map();
 let savingModel = false;
+let version = '';
 let app, page = 'file', path = '', update = null;
 
 function element(tag, text, className) {
@@ -49,8 +50,11 @@ function navigate(next) {
   $('#models-folder').hidden = page !== 'settings';
   $('#local').hidden = !transcripts[page];
   $('#workspace').hidden = !transcripts[page];
-  if (page === 'history') renderHistory();
-  if (page === 'settings') refresh().catch(report);
+  if (page === 'settings' && app) reload();
+  if (page === 'history') {
+    if (app) renderHistory();
+    else $('#history').replaceChildren(element('div', '历史记录暂不可用', 'empty'));
+  }
   render();
   if (transcripts[page]) transcripts[page].scrollTop = transcripts[page].scrollHeight;
 }
@@ -62,28 +66,32 @@ function missingModels() {
 }
 
 function render() {
+  const file = page === 'file';
+  $('#clear').hidden = page !== 'history' || !app?.history.length;
+  $('#models-folder').disabled = !app;
+  if (transcripts[page]) {
+    $('#drop').hidden = !file;
+    $('#capture').hidden = $('#liveAsr').hidden = file;
+    $('#options').hidden = !file;
+    $('#action').hidden = !file;
+  }
+  if (!app) return;
   const busy = app.mode !== 'idle';
   const { settings } = app;
   $('#models').disabled = busy || savingModel;
-  $('#liveAsr').disabled = busy || savingModel || downloads.has(settings.liveAsr);
-  $('#device').disabled = downloads.has(settings.mt);
-  $('#clear').hidden = page !== 'history' || !app.history.length;
-  $('#update').disabled = busy || $('#update').hasAttribute('aria-busy');
+  $('#liveAsr').disabled = busy || savingModel;
   for (const mode of ['file', 'live']) {
     $('nav [data-page=' + mode + ']').classList.toggle('active', app.mode === mode);
   }
   if (!transcripts[page]) return;
 
-  const file = page === 'file';
   const active = page === app.mode;
   const other = busy && !active;
   const missing = missingModels();
   const result = status[page];
   const preview = active || transcripts[page].childElementCount > 0;
-  $('#drop').hidden = !file;
   $('#drop').disabled = busy;
   $('#drop').classList.toggle('compact', preview);
-  $('#capture').hidden = file;
   $('#live').checked = app.mode === 'live';
   $('#live').disabled = other || (!busy && missing.length > 0);
   $('#live-label').textContent = app.mode === 'live' ? '正在翻译' : '实时翻译';
@@ -224,67 +232,110 @@ async function downloadModel(id) {
   }
 }
 
-function renderModels() {
-  const { device, liveAsr } = app.settings;
-  $('#device').value = device;
-  for (const key of ['liveAsr', 'asr', 'mt']) {
-    const select = $('#model-' + key);
-    const row = select.closest('.setting');
-    const choices = app.models.filter(m => m.kind === key ||
-      (key === 'liveAsr' && (m.kind === 'live' || m.kind === 'asr')));
-    const model = choices.find(m => m.id === app.settings[key]);
-    select.replaceChildren(...choices.map(m => new Option(m.name, m.id)));
-    select.value = model.id;
-    select.disabled = downloads.has(model.id);
-    select.onchange = () => selectModel(key, select.value);
-    if (key === 'liveAsr') {
-      $('#liveAsr').replaceChildren(...choices.map(m => new Option(m.name, m.id)));
-      $('#liveAsr').value = liveAsr;
-    }
+// CPU timings use 4 recognition threads. Each mode measures only the named stage.
+const guides = {
+  sense:  { live: '36 ms', use: '实时首选 · 低延迟' },
+  tiny:   { live: '140 ms', file: '1.1 秒', use: '占用最低', fileUse: '速度优先' },
+  base:   { live: '230 ms', file: '2.3 秒', use: '日常对话', fileUse: '快速初稿' },
+  small:  { live: '0.88 秒', file: '9.4 秒', use: '速度与精度均衡', fileUse: '均衡首选' },
+  medium: { live: '3 秒', file: '26 秒', use: '复杂对白' },
+  turbo:  { live: '4.8 秒', file: '38 秒', use: '兼顾精度和内存' },
+  large:  { live: '5.6 秒', file: '46 秒', use: '精度优先' },
+  zhiyi:  { cpu: '100 ms', vulkan: '14 ms', use: '速度首选 · 短句' },
+  hy:     { cpu: '310 ms', vulkan: '28 ms', use: '质量首选 · 上下文' },
+};
 
-    const usage = key === 'mt' && device === 'vulkan'
-      ? 'Vulkan · 显存' + model.vram
-      : 'CPU · 最多 ' + model.threads + ' 线程 · 内存' + model.ram;
-    const detail = row.querySelector('small');
-    detail.textContent = usage + ' · 下载 ' + model.size;
-    const gpu = key === 'mt' && device === 'vulkan';
-    const measured = model.id === 'sense' ? '约 5–6%' :
-      model.id === 'hy' ? (gpu ? '约 3.7%' : '约 8.8%') :
-      model.id === 'zhiyi' ? (gpu ? '约 1.8%' : '约 2.7%') : '';
-    detail.title = measured ? '实时回放参考 · Ryzen 7 9800X3D / RTX 5070 Ti · 此模型进程平均占整机 CPU ' + measured :
-      '内存为估算值，实际用量随音频和硬件变化';
-    const install = row.querySelector('.install');
-    if (model.ready) install.replaceChildren(element('span', '已安装', 'ready'));
-    else if (downloads.has(model.id)) {
-      const value = downloads.get(model.id);
-      const transfer = element('div', '', 'transfer');
-      transfer.dataset.model = model.id;
-      const progress = element('progress');
-      progress.max = 100;
-      if (value !== null) progress.value = value;
-      transfer.append(element('span', value === null ? '准备下载…' : value + '%'), progress);
-      install.replaceChildren(transfer);
-    } else {
-      const button = element('button', '下载', 'outline');
-      button.onclick = () => downloadModel(model.id);
-      install.replaceChildren(button);
+function modelOption(model, key, settings, compact = false) {
+  const label = element('label');
+  const radio = element('input');
+  radio.type = 'radio';
+  radio.name = compact ? 'live-choice' : key;
+  radio.value = model.id;
+  radio.checked = settings[key] === model.id;
+  radio.onchange = () => selectModel(key, model.id);
+  const name = model.name.split(' · ')[0];
+  label.append(radio, element('strong', compact ? name.replace('Whisper ', '') : name));
+  label.title = model.name;
+  return label;
+}
+
+function renderModels(state = app) {
+  const { models, settings } = state;
+  const { device } = settings;
+  for (const radio of document.querySelectorAll('[name=device]')) radio.checked = radio.value === device;
+  const live = models.filter(m => m.kind !== 'mt');
+  $('#liveAsr > div').replaceChildren(...live.map(m => modelOption(m, 'liveAsr', settings, true)));
+
+  for (const key of ['liveAsr', 'asr', 'mt']) {
+    const choices = key === 'liveAsr' ? live : models.filter(m => m.kind === key);
+    const group = $('#model-' + key);
+    group.replaceChildren();
+    for (const model of choices) {
+      const guide = guides[model.id];
+      const row = element('div', '', 'model-row');
+      const label = modelOption(model, key, settings);
+      const gpu = key === 'mt' && device === 'vulkan';
+      const usage = gpu ? '显存' + model.vram : '内存' + model.ram;
+      const detail = element('small');
+      const advice = key === 'asr' && guide.fileUse || guide.use;
+      const pick = advice.includes('首选') || advice.includes('优先');
+      detail.append(element('span', advice, pick ? 'rating' : ''), ' · ' + usage);
+      label.append(detail);
+      label.title += ' · ' + (gpu ? 'Vulkan' : 'CPU 最多 ' + model.threads + ' 线程') + ' · ' + usage;
+      const time = key === 'mt' ? guide[device] : key === 'asr' ? guide.file : guide.live;
+      const metric = element('div', '', 'metric');
+      metric.title = key === 'asr' ? '25.7 秒日语样例按每分钟折算，仅含识别' :
+        key === 'mt' ? '模型预热后，日语短句译为中文的中位耗时' : '收到 2–4 秒日语片段后的识别中位耗时，不含翻译';
+      metric.append(element('span', '约 ' + time));
+      if (model.ready) {
+        metric.append(element('small', '已安装 · ' + model.size));
+      } else if (downloads.has(model.id)) {
+        const value = downloads.get(model.id);
+        const transfer = element('span', value === null ? '准备中…' : value + '%', 'transfer');
+        transfer.dataset.model = model.id;
+        metric.append(transfer);
+      } else {
+        const download = element('button', '下载 ' + model.size);
+        download.setAttribute('aria-label', '下载 ' + model.name);
+        download.onclick = () => downloadModel(model.id);
+        metric.append(download);
+      }
+      row.append(label, metric);
+      row.onclick = e => {
+        if (!e.target.closest('label, button')) label.querySelector('input').click();
+      };
+      group.append(row);
     }
   }
+  const threads = models[0].threads;
+  $('#timing-note').textContent = 'CPU 最多 ' + threads + ' 线程 / 模型。' +
+    '参考 9800X3D' + (device === 'vulkan' ? ' 和 RTX 5070 Ti' : '') +
+    ' 日语样例，按阶段估算，不含加载和等待停顿。SenseVoice 可边听边出字，Whisper 需等停顿。';
 }
 
 async function refresh() {
-  app = await invoke('get_state');
-  $('#version').textContent = 'v' + app.version;
-  $('#models-folder').title = app.modelDir;
-  $('#update').hidden = !app.updateEnabled;
-  if (!update) $('#update-note').textContent = '听译 ' + app.version + (app.updateEnabled ? '' : ' · 此版本未配置在线更新');
-  for (const id of ['source', 'target', 'fontSize']) $('#' + id).value = app.settings[id];
-  $('output').value = app.settings.fontSize + ' px';
-  for (const id of ['saveHistory', 'bilingual', 'useProxy']) $('#' + id).checked = app.settings[id];
-  $('input[value=' + app.settings.format + ']').checked = true;
-  renderModels();
+  const state = await invoke('get_state');
+  const { settings } = state;
+  $('#models-folder').title = state.modelDir;
+  for (const id of ['source', 'target', 'fontSize']) $('#' + id).value = settings[id];
+  $('output').value = settings.fontSize + ' px';
+  for (const id of ['saveHistory', 'bilingual', 'useProxy']) $('#' + id).checked = settings[id];
+  for (const radio of document.querySelectorAll('[name=format]')) radio.checked = radio.value === settings.format;
+  renderModels(state);
+  app = state;
+  $('#temporary').hidden = !app.loadError;
+  $('#temporary').textContent = app.loadError ? app.loadError + '。本次更改仅临时生效，原文件已保留。' : '';
+  $('#settings-data').inert = $('#workspace').inert = false;
+  $('#retry').hidden = true;
   if (page === 'history') renderHistory();
   render();
+}
+
+function reload() {
+  refresh().catch(error => {
+    $('#retry').hidden = false;
+    report('无法载入翻译数据，仍可切换页面和检查更新。' + error);
+  });
 }
 
 async function save(key, value) {
@@ -340,7 +391,7 @@ function initGlossary() {
       drafts = {};
       submit.disabled = true;
       submit.textContent = '保存译名';
-      note.textContent = app.mode === 'idle' ? '已保存' : '已保存，下次翻译生效';
+      note.textContent = app.loadError ? '仅本次生效' : app.mode === 'idle' ? '已保存' : '已保存，下次翻译生效';
       target.onchange();
     } else note.textContent = '保存失败，已保留草稿';
     $('#glossary-editor').disabled = false;
@@ -357,7 +408,7 @@ async function updateApp() {
     if (update) await invoke('install_update', { version: update });
     else {
       update = await invoke('check_update');
-      note.textContent = update ? '发现新版本 ' + update : '已是最新版本 ' + app.version;
+      note.textContent = update ? '发现新版本 ' + update : '已是最新版本 ' + version;
       if (update) button.textContent = '安装更新';
     }
   } catch (err) {
@@ -367,7 +418,7 @@ async function updateApp() {
     report(err);
   } finally {
     button.removeAttribute('aria-busy');
-    button.disabled = app.mode !== 'idle';
+    button.disabled = false;
   }
 }
 
@@ -380,6 +431,28 @@ function task(command, args) {
   });
 }
 
+function initShell() {
+  for (const button of document.querySelectorAll('nav button')) button.onclick = () => navigate(button.dataset.page);
+  $('#update').onclick = () => {
+    if (update && app && app.mode !== 'idle') return report('请在翻译结束后再安装更新。');
+    if (update) confirmAction('安装听译 ' + update + '？', '下载完成后，应用将退出并重新启动。', '安装并重启', updateApp);
+    else updateApp();
+  };
+  $('#error button:last-child').onclick = () => { $('#error').hidden = true; };
+  $('#retry').onclick = () => {
+    $('#error').hidden = true;
+    reload();
+  };
+  listen('navigate', e => navigate(e.payload)).catch(report);
+  invoke('update_info').then(info => {
+    version = 'v' + info.version;
+    $('#version').textContent = version;
+    if (!update && !$('#update').hasAttribute('aria-busy')) {
+      $('#update-note').textContent = '听译 ' + version + (info.enabled ? '' : ' · 未配置在线更新');
+    }
+  }).catch(report);
+}
+
 async function init() {
   for (const [id, label] of Object.entries(languages)) {
     if (id !== 'auto') {
@@ -387,10 +460,7 @@ async function init() {
       $('#target').add(new Option(label, id));
     }
   }
-  await refresh();
-  for (const button of document.querySelectorAll('nav button')) button.onclick = () => navigate(button.dataset.page);
   $('#glossary').addEventListener('toggle', initGlossary, { once: true });
-  $('#liveAsr').onchange = e => selectModel('liveAsr', e.target.value);
   $('#device').onchange = e => selectModel('device', e.target.value);
   for (const id of ['source', 'target']) $('#' + id).onchange = e => save(id, e.target.value);
   for (const id of ['bilingual', 'saveHistory']) $('#' + id).onchange = e => save(id, e.target.checked);
@@ -417,7 +487,7 @@ async function init() {
   for (const radio of document.querySelectorAll('[name=format]')) radio.onchange = () => save('format', radio.value);
   $('#fontSize').oninput = e => { $('output').value = e.target.value + ' px'; };
   $('#fontSize').onchange = e => save('fontSize', Number(e.target.value));
-  $('#error button').onclick = () => { $('#error').hidden = true; };
+
   $('#drop').onclick = () => invoke('choose_file').then(file => { if (file) setFile(file); }).catch(report);
   $('#models-folder').onclick = () => {
     window.addEventListener('focus', () => refresh().catch(report), { once: true });
@@ -435,13 +505,10 @@ async function init() {
     await invoke('clear_history');
     await refresh();
   });
-  $('#update').onclick = () => {
-    if (update) confirmAction('安装听译 ' + update + '？', '下载完成后，应用将退出并重新启动。', '安装并重启', updateApp);
-    else updateApp();
-  };
-  await listen('navigate', e => navigate(e.payload));
-  await listen('history-error', e => report(e.payload));
-  await listen('status', ({ payload }) => {
+
+  listen('history-error', e => report(e.payload)).catch(report);
+  listen('status', ({ payload }) => {
+    if (!app) { reload(); return; }
     const mode = payload.mode === 'idle' ? app.mode : payload.mode;
     if (mode !== 'idle') {
       if (app.mode === 'idle') transcripts[mode].replaceChildren();
@@ -454,30 +521,32 @@ async function init() {
     if (payload.error) report(payload.message);
     render();
     if (app.mode === 'idle') refresh().catch(report);
-  });
-  await listen('line', e => {
-    const lines = transcripts[app.mode];
+  }).catch(report);
+  listen('line', e => {
+    const lines = transcripts[app?.mode];
     if (!lines) return;
     const follow = lines.scrollHeight - lines.clientHeight - lines.scrollTop < 50;
     lines.querySelector('.empty')?.remove();
     if (lines === transcripts.live) updateLiveLine(e.payload);
     else appendLine(lines, e.payload);
     if (follow) lines.scrollTop = lines.scrollHeight;
-  });
-  await listen('download-progress', ({ payload }) => {
+  }).catch(report);
+  listen('download-progress', ({ payload }) => {
     if (!downloads.has(payload.id)) return;
     const value = Math.round(payload.progress);
     downloads.set(payload.id, value);
     for (const transfer of document.querySelectorAll('#models .transfer[data-model="' + payload.id + '"]')) {
-      transfer.querySelector('span').textContent = value + '%';
-      transfer.querySelector('progress').value = value;
+      transfer.textContent = value + '%';
     }
-  });
+  }).catch(report);
   await webviewWindow.getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
-    if (app.mode !== 'idle') return;
+    if (app?.mode !== 'idle') return;
     $('#drop').classList.toggle('over', payload.type === 'enter' || payload.type === 'over');
     if (payload.type === 'drop' && payload.paths.length) setFile(payload.paths[0]);
   });
 }
 
+initShell();
+render();
 init().catch(report);
+reload();

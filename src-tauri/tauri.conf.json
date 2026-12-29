@@ -19,6 +19,7 @@
       },
       {
         "label": "captions",
+        "create": false,
         "url": "captions.html",
         "title": "听译字幕",
         "width": 900,

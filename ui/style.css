@@ -114,7 +114,6 @@ fieldset { min-width: 0 }
 #capture { border-bottom: 1px solid var(--line); padding-bottom: 16px }
 #capture label { margin-left: auto }
 #capture .select { margin-top: 0 }
-#liveAsr { padding-right: 38px }
 .switch { cursor: pointer; white-space: nowrap }
 input[role=switch] { appearance: none; padding: 3px; border-radius: 12px; background: #889993; transition: background .16s }
 input[role=switch]::before { display: block; content: ""; height: 15px; width: 15px; margin-right: 16px; background: white; border-radius: 50%; transition: transform .16s ease-out }
@@ -150,28 +149,49 @@ details button { margin-bottom: 14px }
 #settings h2:not(:first-child) { margin-top: var(--space) }
 #settings h2 { margin-bottom: 4px }
 .setting small { margin-top: 2px }
-#models .setting { display: grid; grid-template-columns: 78px minmax(0, 1fr) 96px; gap: 14px; padding: 10px 0 }
-#models .select { margin-top: 0; min-width: 0 }
-#models .select:first-child { flex: 1; max-width: 290px }
-#models .select svg { top: 10px }
-#models select { height: 36px; padding: 0 36px 0 12px }
-#models small { margin-top: 5px }
-#models .install { text-align: right }
-#models .transfer { font-size: 12px }
-#models .ready { color: var(--accent); font-size: 13px }
-#glossary summary { padding-block: 17px }
-#glossary h2 { margin: 0 }
-#glossary-status { flex: 1; text-align: right; color: var(--accent) }
-#glossary-editor { padding-bottom: 14px }
-#glossary .select { margin: 0 }
-#glossary select { width: 108px; height: 36px }
-#glossary .select svg { top: 10px }
-#glossary button { margin: 0 0 0 auto }
-#glossary-save:enabled { color: var(--accent); border-color: #86aea4 }
-#glossary-text { display: block; width: 100%; resize: vertical; min-height: 66px; margin: 10px 0; padding: 8px 12px;
-  border: 1px solid #cddad4; border-radius: 8px; font: inherit; color: var(--ink); caret-color: var(--accent); user-select: text }
-#glossary-text::placeholder { color: var(--muted) }
-.setting output { min-width: 38px; text-align: right }
+.updater { padding-top: 0; min-height: 42px; font-weight: 600 }
+#model-settings > .setting { border: 0; padding-block: 8px }
+#models { border-block: 1px solid var(--line); padding: 10px 0 }
+.recognizers, #model-mt { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 24px; position: relative }
+.recognizers::after { content: ""; position: absolute; inset: 0 auto 0 50%; border-left: 1px solid var(--line) }
+#models h3 { font-size: 15px; margin: 0 0 6px; padding: 0 7px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px }
+.translators { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px }
+.translators > .row { justify-content: space-between; margin-bottom: 6px }
+#models .translators h3 { margin-block: 0 }
+#device { width: 188px; height: 33px; margin: 0 }
+#device span { padding: 4px 2px; font-size: 12px }
+.model-row { display: grid; cursor: pointer; grid-template-columns: minmax(0,1fr) auto; gap: 6px; align-items: center; border-radius: 7px; padding: 0 7px; min-height: 46px }
+.model-row:has(:checked) { background: var(--wash) }
+.model-row:not(:has(:checked)):has(:enabled):hover { background: #eff4f1 }
+.model-row label { display: grid; grid-template-columns: 15px minmax(0,1fr); align-items: center; column-gap: 8px; padding: 4px 0; cursor: pointer }
+.model-row input { grid-row: 1/3; width: 15px; height: 15px }
+.model-row strong { font-size: 13px; font-weight: 600; line-height: 19px }
+.model-row small { grid-column: 2; font-size: 11.5px; margin-top: 1px }
+.model-row .rating { font-weight: 600; color: var(--accent) }
+.model-row .metric { text-align: right; display: grid; justify-items: end; gap: 1px; font-size: 13px; font-variant-numeric: tabular-nums }
+.metric button, .metric small { font-size: 11.5px; line-height: 18px; white-space: nowrap }
+.metric button { border: none; padding: 0 2px; color: var(--accent); border-radius: 3px }
+.metric button:hover { text-decoration: underline }
+.metric .transfer { font-size: 11px; color: var(--accent) }
+#timing-note { margin: 10px 7px 0; font-size: 11.5px; line-height: 1.65 }
+#liveAsr > div { display:flex; gap:6px; flex-wrap:wrap; margin-top: 7px }
+#liveAsr label { display:flex; gap:6px; font-size:12px; cursor:pointer; align-items:center; padding:5px 8px; border-radius:6px }
+#liveAsr label:has(:checked) { background:var(--wash); color:var(--accent) }
+#liveAsr label:hover { background:#eff4f1 }
+#liveAsr legend { color:#405852; font-size:13px }
+#temporary { margin-bottom: 12px; font-size: 13px; color: #785316; background: #fff6e3; border-radius: 8px; padding: 8px 12px }
+#settings-data[inert] { opacity: .55 }
+main:has(#settings:not([hidden])) header { margin-bottom: 8px }
+#liveAsr strong { font-weight: 500 }
+.model-row label { min-width: 0; align-self: stretch }
+.metric > span { white-space: nowrap }
+#device input { inset: 0 }
+#error #retry { color:inherit; padding-inline: 8px; font-weight:600 }
+@media(max-width: 949px) {
+  .recognizers, #model-mt { gap: 14px }
+  .model-row { padding-inline: 5px; column-gap: 3px }
+  .model-row label { column-gap: 6px }
+}
 #connection-result { flex: 1; min-width: 0; text-align: right; font-size: 13px; overflow-wrap: anywhere; user-select: text }
 #connection-result:not(.danger) { color: var(--accent) }
 #error { display: flex; gap: 12px; align-items: center; padding: 6px 12px; margin-bottom: 14px; border-radius: 8px; color: var(--red); background: #f9eae4; font-size: 13px }

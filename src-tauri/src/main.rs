@@ -16,7 +16,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     sync::{
-        Mutex,
+        Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::{SystemTime, UNIX_EPOCH},
@@ -30,51 +30,57 @@ use tauri::{
 struct Desktop {
     dir: PathBuf,
     models: PathBuf,
-    runtime: PathBuf,
-    data: Mutex<Library>,
-    mode: Mutex<&'static str>,
+    data: OnceLock<Mutex<Library>>,
     stop: AtomicBool,
     downloading: Mutex<HashSet<String>>,
-    live_item: MenuItem<tauri::Wry>,
+    live_item: Option<MenuItem<tauri::Wry>>,
+}
+
+struct Activity(Mutex<&'static str>);
+
+impl Desktop {
+    fn data(&self) -> &Mutex<Library> {
+        self.data
+            .get_or_init(|| Mutex::new(Library::open(&self.dir)))
+    }
+
+    fn ensure_models(&self) -> Result<(), String> {
+        std::fs::create_dir_all(&self.models).map_err(|e| format!("无法创建模型目录：{e}"))
+    }
 }
 
 #[tauri::command]
-fn get_state(app: AppHandle, desktop: State<Desktop>) -> serde_json::Value {
-    let data = desktop.data.lock().unwrap();
-    let mode = *desktop.mode.lock().unwrap();
-    json!({
-        "settings": data.settings, "history": data.history,
+fn update_info(app: AppHandle) -> serde_json::Value {
+    json!({ "version": app.package_info().version.to_string(), "enabled": update::enabled(&app) })
+}
+
+#[tauri::command]
+async fn get_state(app: AppHandle) -> Result<serde_json::Value, String> {
+    let desktop = app.try_state::<Desktop>().ok_or("无法访问应用数据目录")?;
+    let data = desktop.data().lock().map_err(|_| "无法读取应用状态")?;
+    let mode = *app.state::<Activity>().0.lock().unwrap();
+    Ok(json!({
+        "settings": data.settings, "history": data.history, "loadError": data.load_error,
         "mode": if mode == "update" { "idle" } else { mode }, "modelDir": desktop.models,
-        "models": models::list(&desktop.models), "version": app.package_info().version.to_string(),
-        "updateEnabled": update::enabled(&app)
-    })
+        "models": models::list(&desktop.models)
+    }))
 }
 
 #[tauri::command]
 fn save_settings(desktop: State<Desktop>, settings: Settings) -> Result<(), String> {
-    let langs = ["zh", "ja", "ko", "en"];
-    if !(settings.source == "auto" || langs.contains(&settings.source.as_str()))
-        || !langs.contains(&settings.target.as_str())
-        || !models::supports_asr(&settings.asr, false)
-        || !models::supports_asr(&settings.live_asr, true)
-        || !matches!(settings.mt.as_str(), "hy" | "zhiyi")
-        || !matches!(settings.device.as_str(), "cpu" | "vulkan")
-        || !matches!(settings.format.as_str(), "srt" | "lrc")
-        || !(16..=46).contains(&settings.font_size)
-    {
-        return Err("设置无效".into());
+    settings.validate()?;
+    let mut data = desktop.data().lock().unwrap();
+    let old = std::mem::replace(&mut data.settings, settings);
+    if let Err(error) = data.save(&desktop.dir) {
+        data.settings = old;
+        return Err(error);
     }
-    for lang in langs {
-        settings.terms(lang)?;
-    }
-    let mut data = desktop.data.lock().unwrap();
-    data.settings = settings;
-    data.save(&desktop.dir)
+    Ok(())
 }
 
 #[tauri::command]
 fn clear_history(desktop: State<Desktop>) -> Result<(), String> {
-    let mut data = desktop.data.lock().unwrap();
+    let mut data = desktop.data().lock().unwrap();
     data.history.clear();
     data.save(&desktop.dir)
 }
@@ -85,10 +91,11 @@ async fn download_model(
     desktop: State<'_, Desktop>,
     id: String,
 ) -> Result<(), String> {
+    desktop.ensure_models()?;
     if !desktop.downloading.lock().unwrap().insert(id.clone()) {
         return Err("该模型正在下载".into());
     }
-    let proxy = desktop.data.lock().unwrap().settings.use_proxy;
+    let proxy = desktop.data().lock().unwrap().settings.use_proxy;
     let result = models::download(app, desktop.models.clone(), id.clone(), proxy).await;
     desktop.downloading.lock().unwrap().remove(&id);
     result
@@ -96,7 +103,7 @@ async fn download_model(
 
 #[tauri::command]
 async fn test_connection(desktop: State<'_, Desktop>) -> Result<String, String> {
-    let proxy = desktop.data.lock().unwrap().settings.use_proxy;
+    let proxy = desktop.data().lock().unwrap().settings.use_proxy;
     models::test_connection(proxy).await
 }
 
@@ -128,6 +135,7 @@ fn explorer(dir: &Path) -> Result<(), String> {
 
 #[tauri::command]
 fn open_models(desktop: State<Desktop>) -> Result<(), String> {
+    desktop.ensure_models()?;
     explorer(&desktop.models)
 }
 
@@ -166,8 +174,8 @@ fn show(app: &AppHandle, page: Option<&str>) {
 }
 
 fn start(app: AppHandle, input: Option<PathBuf>) -> Result<(), String> {
-    let desktop = app.state::<Desktop>();
-    let mut settings = desktop.data.lock().unwrap().settings.clone();
+    let desktop = app.try_state::<Desktop>().ok_or("无法访问应用数据目录")?;
+    let mut settings = desktop.data().lock().unwrap().settings.clone();
     if input.is_none() {
         settings.asr = settings.live_asr.clone();
     }
@@ -178,7 +186,8 @@ fn start(app: AppHandle, input: Option<PathBuf>) -> Result<(), String> {
     let live = input.is_none();
     let mode = if live { "live" } else { "file" };
     {
-        let mut current = desktop.mode.lock().unwrap();
+        let activity = app.state::<Activity>();
+        let mut current = activity.0.lock().unwrap();
         if *current == "update" {
             return Err("正在安装更新".into());
         }
@@ -189,26 +198,34 @@ fn start(app: AppHandle, input: Option<PathBuf>) -> Result<(), String> {
         *current = mode;
     }
     status(&app, mode, "正在加载本地模型…", None, false, None);
-    let _ = desktop.live_item.set_enabled(live);
-    if live {
-        let _ = desktop.live_item.set_text("关闭实时翻译");
-        let _ = app
-            .tray_by_id("tray")
-            .unwrap()
-            .set_tooltip(Some("听译 · 正在采集系统声音"));
+    if let Some(item) = &desktop.live_item {
+        let _ = item.set_enabled(live);
+        if live {
+            let _ = item.set_text("关闭实时翻译");
+        }
+    }
+    if live && let Some(tray) = app.tray_by_id("tray") {
+        let _ = tray.set_tooltip(Some("听译 · 正在采集系统声音"));
     }
     std::thread::spawn(move || {
         let desktop = app.state::<Desktop>();
         let result = translate_media(&app, &desktop, &settings, input.as_deref());
         if live {
-            let win = app.get_webview_window("captions").unwrap();
-            let _ = win.hide();
-            let _ = win.emit("caption", ());
-            let _ = desktop.live_item.set_text("开启实时翻译");
-            let _ = app.tray_by_id("tray").unwrap().set_tooltip(Some("听译"));
+            if let Some(win) = app.get_webview_window("captions") {
+                let _ = win.hide();
+                let _ = win.emit("caption", ());
+            }
+            if let Some(tray) = app.tray_by_id("tray") {
+                let _ = tray.set_tooltip(Some("听译"));
+            }
         }
-        let _ = desktop.live_item.set_enabled(true);
-        *desktop.mode.lock().unwrap() = "idle";
+        if let Some(item) = &desktop.live_item {
+            if live {
+                let _ = item.set_text("开启实时翻译");
+            }
+            let _ = item.set_enabled(true);
+        }
+        *app.state::<Activity>().0.lock().unwrap() = "idle";
         match result {
             Ok(Some(output)) => {
                 status(&app, "idle", "字幕已保存", Some(100.), false, Some(&output))
@@ -232,11 +249,13 @@ fn translate_media(
     input: Option<&Path>,
 ) -> Result<Option<PathBuf>, String> {
     let live = input.is_none();
-    let win = app.get_webview_window("captions").unwrap();
-    if live {
+    let win = if live {
+        let win = app
+            .get_webview_window("captions")
+            .ok_or("悬浮字幕窗口不可用，文件翻译和软件更新仍可使用")?;
         if let Some(screen) = app
             .get_webview_window("main")
-            .unwrap()
+            .ok_or("主窗口不可用")?
             .current_monitor()
             .map_err(|e| e.to_string())?
         {
@@ -254,16 +273,24 @@ fn translate_media(
         win.set_ignore_cursor_events(true)
             .map_err(|e| e.to_string())?;
         win.show().map_err(|e| e.to_string())?;
-    }
+        Some(win)
+    } else {
+        None
+    };
+    let runtime = app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("runtime");
     let lines = engine::run(
-        &desktop.runtime,
+        &runtime,
         &desktop.models,
         input,
         settings,
         &desktop.stop,
         |line| {
             let _ = app.emit_to("main", "line", line);
-            if live {
+            if let Some(win) = &win {
                 let _ = win.emit("caption",json!({"line":line, "fontSize":settings.font_size,"bilingual":settings.bilingual}));
             }
         },
@@ -284,7 +311,7 @@ fn translate_media(
         None
     };
     if settings.save_history && !lines.is_empty() {
-        let mut data = desktop.data.lock().unwrap();
+        let mut data = desktop.data().lock().unwrap();
         if data.settings.save_history {
             let title = input
                 .and_then(Path::file_name)
@@ -328,90 +355,117 @@ fn stop(desktop: State<Desktop>) {
     desktop.stop.store(true, Ordering::Relaxed);
 }
 
+fn create_tray(app: &tauri::App) -> tauri::Result<MenuItem<tauri::Wry>> {
+    let item = |id, name| MenuItem::with_id(app, id, name, true, None::<&str>);
+    let live_item = item("toggle", "开启实时翻译")?;
+    let update_item = item("check-update", "检查更新")?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &item("file", "文件翻译")?,
+            &live_item,
+            &item("live", "实时字幕")?,
+            &item("history", "翻译历史")?,
+            &item("settings", "设置")?,
+            &update_item,
+            &item("quit", "退出听译")?,
+        ],
+    )?;
+    TrayIconBuilder::with_id("tray")
+        .icon(tauri::include_image!("icons/tray.png"))
+        .tooltip("听译")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, event| match event.id().as_ref() {
+            "quit" => app.exit(0),
+            "check-update" => update::from_tray(app, update_item.clone()),
+            "toggle" => {
+                if *app.state::<Activity>().0.lock().unwrap() == "live" {
+                    if let Some(desktop) = app.try_state::<Desktop>() {
+                        stop(desktop);
+                    }
+                } else if let Err(e) = start_live(app.clone()) {
+                    show(app, Some("settings"));
+                    status(app, "idle", &e, None, true, None);
+                }
+            }
+            page => show(app, Some(page)),
+        })
+        .on_tray_icon_event(|tray, event| {
+            if matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+            ) {
+                show(tray.app_handle(), None);
+            }
+        })
+        .build(app)?;
+    Ok(live_item)
+}
+
+fn create_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == label)
+        .expect("window configuration");
+    tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
+        .manage(Activity(Mutex::new("idle")))
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show(app, None)
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            let dir = app.path().app_local_data_dir()?;
-            let models = dir.join("models");
-            std::fs::create_dir_all(&models)?;
-            let library = Library::load(&dir)?;
-            let item = |id, name| MenuItem::with_id(app, id, name, true, None::<&str>);
-            let live_item = item("toggle", "开启实时翻译")?;
-            let menu = Menu::with_items(
-                app,
-                &[
-                    &item("file", "文件翻译")?,
-                    &live_item,
-                    &item("live", "实时字幕")?,
-                    &item("history", "翻译历史")?,
-                    &item("settings", "设置")?,
-                    &item("quit", "退出听译")?,
-                ],
-            )?;
-            app.manage(Desktop {
-                dir,
-                models,
-                runtime: app.path().resource_dir()?.join("runtime"),
-                data: Mutex::new(library),
-                mode: Mutex::new("idle"),
-                stop: AtomicBool::new(false),
-                downloading: Mutex::new(HashSet::new()),
-                live_item,
-            });
-            TrayIconBuilder::with_id("tray")
-                .icon(tauri::include_image!("icons/tray.png"))
-                .tooltip("听译")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "quit" => app.exit(0),
-                    "toggle" => {
-                        let desktop = app.state::<Desktop>();
-                        if *desktop.mode.lock().unwrap() == "live" {
-                            stop(desktop);
-                        } else if let Err(e) = start_live(app.clone()) {
-                            show(app, Some("settings"));
-                            status(app, "idle", &e, None, true, None);
-                        }
-                    }
-                    page => show(app, Some(page)),
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if matches!(
-                        event,
-                        TrayIconEvent::Click {
-                            button: MouseButton::Left,
-                            button_state: MouseButtonState::Up,
-                            ..
-                        }
-                    ) {
-                        show(tray.app_handle(), None);
-                    }
-                })
-                .build(app)?;
-
-            // The main page immediately invokes get_state. Its dependencies must be ready first.
-            let main = app
-                .config()
-                .app
-                .windows
-                .iter()
-                .find(|window| window.label == "main")
-                .expect("main window configuration");
-            tauri::WebviewWindowBuilder::from_config(app.handle(), main)?.build()?;
+            let tray = create_tray(app);
+            let has_tray = tray.is_ok();
+            if let Ok(dir) = app.path().app_local_data_dir() {
+                app.manage(Desktop {
+                    models: dir.join("models"),
+                    dir,
+                    data: OnceLock::new(),
+                    stop: AtomicBool::new(false),
+                    downloading: Mutex::new(HashSet::new()),
+                    live_item: tray.ok(),
+                });
+            }
+            // Keep the native updater available even if WebView creation fails.
+            if let Err(error) = create_window(app.handle(), "main") {
+                if !has_tray {
+                    return Err(error.into());
+                }
+                rfd::MessageDialog::new()
+                    .set_title("听译")
+                    .set_description("无法打开主窗口。仍可右键点击托盘图标，选择「检查更新」。")
+                    .show();
+            } else {
+                // The floating caption window is optional for file translation and updates.
+                let _ = create_window(app.handle(), "captions");
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                if window.app_handle().tray_by_id("tray").is_some() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else if window.label() == "main" {
+                    window.app_handle().exit(0);
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
+            update_info,
             get_state,
             save_settings,
             clear_history,

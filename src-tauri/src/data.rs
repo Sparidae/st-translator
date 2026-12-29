@@ -1,4 +1,4 @@
-use crate::engine::Line;
+use crate::{engine::Line, models};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -24,6 +24,25 @@ pub struct Settings {
 }
 
 impl Settings {
+    pub fn validate(&self) -> Result<(), String> {
+        let langs = ["zh", "ja", "ko", "en"];
+        if !(self.source == "auto" || langs.contains(&self.source.as_str()))
+            || !langs.contains(&self.target.as_str())
+            || !models::supports_asr(&self.asr, false)
+            || !models::supports_asr(&self.live_asr, true)
+            || !matches!(self.mt.as_str(), "hy" | "zhiyi")
+            || !matches!(self.device.as_str(), "cpu" | "vulkan")
+            || !matches!(self.format.as_str(), "srt" | "lrc")
+            || !(16..=46).contains(&self.font_size)
+        {
+            return Err("设置无效".into());
+        }
+        for lang in langs {
+            self.terms(lang)?;
+        }
+        Ok(())
+    }
+
     pub fn terms(&self, target: &str) -> Result<Vec<(&str, &str)>, String> {
         let mut pairs = Vec::new();
         if let Some(list) = self.glossary.get(target) {
@@ -88,6 +107,8 @@ pub struct Record {
 pub struct Library {
     pub settings: Settings,
     pub history: Vec<Record>,
+    #[serde(skip)]
+    pub load_error: Option<String>,
 }
 
 impl Library {
@@ -99,7 +120,29 @@ impl Library {
         }
     }
 
+    pub fn open(dir: &Path) -> Self {
+        let mut data = match Self::load(dir) {
+            Ok(data) => data,
+            Err(err) => {
+                return Self {
+                    load_error: Some(format!("无法读取设置和历史记录：{err}")),
+                    ..Self::default()
+                };
+            }
+        };
+        if let Err(err) = data.settings.validate() {
+            data.load_error = Some(format!("已有设置与当前版本不兼容：{err}"));
+            data.settings = Settings::default();
+        }
+        data
+    }
+
     pub fn save(&self, dir: &Path) -> Result<(), String> {
+        // A damaged or incompatible library belongs to the user. Keep session changes in memory.
+        if self.load_error.is_some() {
+            return Ok(());
+        }
+        fs::create_dir_all(dir).map_err(|e| format!("无法创建数据目录：{e}"))?;
         let temp = dir.join("library.tmp");
         let json = serde_json::to_vec(self).map_err(|e| e.to_string())?;
         fs::write(&temp, json)
