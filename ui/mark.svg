@@ -1,32 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 48 48">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 16 16">
   <title>ST Translator</title>
-  <defs>
-    <linearGradient id="voice" x1=".16" y1="0" x2=".6" y2="1">
-      <stop stop-color="#43E6B4"/>
-      <stop offset=".52" stop-color="#00BAA0"/>
-      <stop offset="1" stop-color="#00777A"/>
-    </linearGradient>
-    <linearGradient id="subtitles" x1=".16" y1="0" x2=".85" y2="1">
-      <stop stop-color="#15A7FF"/>
-      <stop offset=".56" stop-color="#1364EE"/>
-      <stop offset="1" stop-color="#3935BD"/>
-    </linearGradient>
-    <linearGradient id="edge" x2="0" y2="1">
-      <stop stop-color="#FFFFFF" stop-opacity=".55"/>
-      <stop offset=".46" stop-color="#FFFFFF" stop-opacity="0"/>
-      <stop offset="1" stop-color="#002752" stop-opacity=".25"/>
-    </linearGradient>
-    <path id="speaker" d="M10 4h18a8 8 0 0 1 8 8v11a8 8 0 0 1-8 8H17l-7.2 5.4A1.1 1.1 0 0 1 8 35.5v-4.75A8 8 0 0 1 2 23V12a8 8 0 0 1 8-8Z"/>
-    <path id="caption" d="M23 21h16a7 7 0 0 1 7 7v6a7 7 0 0 1-5 6.71v3.5a1.1 1.1 0 0 1-1.76.88L33.8 41H23a7 7 0 0 1-7-7v-6a7 7 0 0 1 7-7Z"/>
-    <clipPath id="overlap"><use href="#speaker"/></clipPath>
-    <filter id="depth" x="-.4" y="-.4" width="1.8" height="1.8" color-interpolation-filters="sRGB">
-      <feGaussianBlur stdDeviation="1.65"/>
-    </filter>
-  </defs>
-  <use href="#speaker" fill="url(#voice)" stroke="url(#edge)" stroke-width=".5"/>
-  <path d="M8.5 15.5v3M13.5 11v12M18.5 13v6M23.5 10v7M28.5 14v3"
-        fill="none" stroke="#fff" stroke-width="3.15" stroke-linecap="round"/>
-  <g clip-path="url(#overlap)"><use href="#caption" fill="#00334D" opacity=".62" filter="url(#depth)"/></g>
-  <use href="#caption" fill="url(#subtitles)" stroke="url(#edge)" stroke-width=".55"/>
-  <path d="M23 28h16M23 34h10" fill="none" stroke="#fff" stroke-width="3.1" stroke-linecap="round"/>
+  <path fill="none" stroke="#fff" stroke-width="1.32" stroke-linecap="round" stroke-linejoin="round"
+        d="M1.5 4.5v1M4.75 2.75v4.5M8 1v8M11.25 3.5v3M14.5 4.25v1.5M1.5 11.5h4M8.5 11.5h6M1.5 14.5h8M12.5 14.5h2"/>
 </svg>

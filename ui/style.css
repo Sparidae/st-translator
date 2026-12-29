@@ -55,6 +55,7 @@ aside {
   padding: 30px 15px 20px; background: #f1f5f1; border-right: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 12px; margin-left: 12px; font-size: 19px; font-weight: 650; line-height: 1.25 }
+.brand img { filter: brightness(0) }
 .brand small { margin-top: 3px; font-size: 12px }
 nav { display: flex; flex-direction: column; gap: 6px; flex: 1 }
 nav button { gap: 13px; justify-content: flex-start; height: 44px; padding-left: 15px; color: #405852 }
