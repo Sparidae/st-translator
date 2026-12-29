@@ -1,0 +1,24 @@
+[package]
+name = "st-translator"
+version = "0.1.2"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+cpal = "0.15.3"
+whisper-rs = "0.16"
+rfd = { version = "0.18", default-features = false }
+reqwest = { version = "0.12", features = ["stream"] }
+winreg = "0.56"
+sha2 = "0.10"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

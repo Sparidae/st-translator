@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>听译 · ST Translator</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="media" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 14v2m4-5v8m4-6v4"/></symbol>
+    <symbol id="wave" viewBox="0 0 24 24"><path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-8v6"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><path d="M3 5v5h5M3.2 10a9 9 0 1 1 .8 6M12 7v5l3 2"/></symbol>
+    <symbol id="gear" viewBox="0 0 24 24"><path d="m9.6 3 .5-1h3.8l.7 2.6 2.2 1.2 2.6-.6 1.9 3.4-1.9 2v2.8l1.9 2-1.9 3.4-2.6-.6-2.2 1.2-.7 2.6h-3.8l-.7-2.6-2.2-1.2-2.6.6-1.9-3.4 1.9-2v-2.8l-1.9-2 1.9-3.4 2.6.6 2.2-1.2Z"/><circle cx="12" cy="12" r="3.2"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3.5 5v6c0 5 3.5 9 8.5 11 5-2 8.5-6 8.5-11V5ZM8 12l2.7 2.7 5.5-6"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v1M3 18l2-7h17l-2 8a1.5 1.5 0 0 1-1.5 1H5a2 2 0 0 1-2-2Z"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+    <symbol id="speaker" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9ZM16 9a4.5 4.5 0 0 1 0 6m3-9a8.5 8.5 0 0 1 0 12"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+  <aside>
+    <div class="brand"><img src="./mark.svg" width="39" height="39" alt=""><div>听译<small>ST Translator</small></div></div>
+    <nav aria-label="主菜单">
+      <button data-page="file" aria-current="page"><svg><use href="#media"/></svg>文件翻译</button>
+      <button data-page="live"><svg><use href="#wave"/></svg>实时字幕</button>
+      <button data-page="history"><svg><use href="#clock"/></svg>翻译历史</button>
+      <button data-page="settings"><svg><use href="#gear"/></svg>设置<span id="version"></span></button>
+    </nav>
+  </aside>
+  <main>
+    <header>
+      <h1 id="title">文件翻译</h1>
+      <span id="local"><svg><use href="#shield"/></svg>本机处理</span>
+      <button id="clear" class="quiet danger" hidden>清空历史</button>
+      <button id="models-folder" class="quiet" hidden><svg><use href="#folder"/></svg>模型目录</button>
+    </header>
+    <div id="error" role="alert" hidden><span></span><button aria-label="关闭提示"><svg><use href="#close"/></svg></button></div>
+    <section id="workspace">
+      <button id="drop">
+        <svg class="illustration" viewBox="0 0 160 76" aria-hidden="true">
+          <path stroke="#a9cdc4" stroke-width="3" d="M8 39v3m6-10v17m6-21v25m6-20v15m6-10v5m6-15v25m6-32v39m6-25v11m60-12v13m6-20v27m6-34v41m6-27v13m6-9v5m6-14v23m6-17v11m6-7v3"/>
+          <rect x="55" y="10" width="43" height="56" rx="6" fill="#d5ede4" stroke="#7db8aa" transform="rotate(-12 76 38)"/>
+          <path fill="#fff" stroke="#357c70" d="M66 6h24l14 14v42a6 6 0 0 1-6 6H66a6 6 0 0 1-6-6V12a6 6 0 0 1 6-6Z"/>
+          <path fill="#dbf3ea" stroke="#357c70" d="M90 6v10a4 4 0 0 0 4 4h10Z"/>
+          <path stroke="#126d64" stroke-width="3.4" d="M70 39v5m6-12v19m6-24v29m6-21v13m6-9v5"/>
+        </svg>
+        <strong id="filename" dir="auto">将音频或视频拖到这里</strong>
+        <span class="pick"><svg><use href="#folder"/></svg><span id="choose">选择文件</span></span>
+      </button>
+      <div id="capture" class="row" hidden>
+        <svg><use href="#speaker"/></svg><strong>系统播放声音</strong>
+        <label class="row">实时识别
+          <span class="select">
+            <select id="liveAsr">
+              <option value="sense">SenseVoiceSmall INT8</option>
+              <option value="base">Whisper Base</option>
+              <option value="small">Whisper Small</option>
+            </select>
+            <svg><use href="#down"/></svg>
+          </span>
+        </label>
+        <label class="switch"><span id="live-label">实时翻译</span><input id="live" type="checkbox" role="switch" aria-label="实时翻译"></label>
+      </div>
+      <div id="languages" class="pair">
+        <label>源语言<span class="select"><select id="source"><option value="auto">自动检测</option></select><svg><use href="#down"/></svg></span></label>
+        <svg class="direction"><use href="#arrow"/></svg>
+        <label>目标语言<span class="select"><select id="target"></select><svg><use href="#down"/></svg></span></label>
+      </div>
+      <div id="options" class="pair">
+        <fieldset>
+          <legend>字幕格式</legend>
+          <div class="segments">
+            <label><input type="radio" name="format" value="srt"><span>SRT 字幕</span></label>
+            <label><input type="radio" name="format" value="lrc"><span>LRC 歌词</span></label>
+          </div>
+        </fieldset>
+        <div id="output">
+          <span>保存位置</span>
+          <div class="row"><svg><use href="#folder"/></svg><span id="destination" dir="auto">原文件所在目录</span></div>
+        </div>
+      </div>
+      <div id="lines" class="lines" hidden></div>
+      <div id="live-lines" class="lines" hidden></div>
+      <div id="control">
+        <label class="switch"><input type="checkbox" role="switch" id="bilingual">双语字幕</label>
+        <div id="feedback" role="status"><span id="message"></span><progress max="100" hidden></progress></div>
+        <button id="reveal" class="quiet" hidden><svg><use href="#folder"/></svg>打开目录</button>
+        <button id="action" class="primary" disabled>开始翻译</button>
+      </div>
+    </section>
+    <section id="history" hidden></section>
+    <section id="settings" hidden>
+      <h2>本地模型</h2>
+      <fieldset id="model-settings">
+        <div class="setting">
+          <label class="switch" title="下载模型时读取 HTTPS_PROXY、ALL_PROXY 或 Windows 代理，也可使用已保存的本机代理。不会修改系统设置。"><input type="checkbox" id="useProxy" role="switch">使用代理</label>
+          <span id="connection-result" role="status"></span>
+          <button id="test-connection" class="outline">测试连通性</button>
+        </div>
+        <div id="models"></div>
+      </fieldset>
+      <h2>字幕与隐私</h2>
+      <label class="setting">悬浮字幕字号<span class="row"><input id="fontSize" type="range" min="16" max="46"><output for="fontSize"></output></span></label>
+      <label class="setting"><span>保存翻译历史<small>在本机保留原文、译文和字幕路径</small></span><input type="checkbox" id="saveHistory" role="switch"></label>
+      <h2>软件更新</h2>
+      <div class="setting"><span id="update-note"></span><button id="update" class="outline">检查更新</button></div>
+    </section>
+  </main>
+  <dialog>
+    <h2></h2><p></p>
+    <form method="dialog"><button class="outline" value="cancel" autofocus>取消</button><button class="primary" value="ok"></button></form>
+  </dialog>
+</body>
+</html>

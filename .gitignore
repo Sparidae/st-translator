@@ -1,0 +1,11 @@
+/node_modules/
+/.build/
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/runtime/mt/
+/src-tauri/runtime/sense/
+/src-tauri/runtime/ffmpeg/
+/dist/
+*.key
+*.key.pub
+.env

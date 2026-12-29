@@ -1,0 +1,47 @@
+name: Windows release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    env:
+      LIBCLANG_PATH: 'C:\Program Files\LLVM\bin'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepare Windows dependencies
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup default stable-x86_64-pc-windows-msvc
+          cmake --version
+          if (!(Test-Path "$env:LIBCLANG_PATH/libclang.dll")) { throw 'LLVM is required for whisper.cpp bindings' }
+          npm ci
+          pwsh -File scripts/prepare-ffmpeg.ps1 -ReleaseSources
+          pwsh -File scripts/prepare-mt.ps1
+          pwsh -File scripts/prepare-sense.ps1
+      - name: Build and sign installer
+        shell: pwsh
+        env:
+          TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: ./scripts/release.ps1
+      - name: Create release draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = (Get-ChildItem -File -LiteralPath "$env:RUNNER_TEMP/release-assets").FullName
+          gh release create $env:GITHUB_REF_NAME --verify-tag --draft --generate-notes @assets

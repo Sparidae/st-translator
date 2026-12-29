@@ -1,0 +1,6 @@
+# cmake-rs replaces MSVC's Release flags when choosing a generator automatically.
+[env]
+CMAKE_C_FLAGS_RELEASE = "/MD /O2 /Ob2 /DNDEBUG"
+CMAKE_CXX_FLAGS_RELEASE = "/MD /O2 /Ob2 /DNDEBUG"
+GGML_NATIVE = "OFF"
+GGML_AVX2 = "ON"
